@@ -7,6 +7,68 @@ import sys
 import threading
 
 
+_job = None
+
+
+def _tie_to_this_process(proc) -> None:
+    """Windows: make the child die when LlamaLink dies, however it dies.
+
+    Without this, closing the LlamaLink window leaves llama-server or the RPC
+    worker running and holding GPU memory. A job object with kill-on-close is
+    closed by Windows when our process ends, which ends everything in it.
+    """
+    global _job
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+
+        if _job is None:
+
+            class Basic(ctypes.Structure):
+                _fields_ = [
+                    ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                    ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD),
+                ]
+
+            class Extended(ctypes.Structure):
+                _fields_ = [
+                    ("Basic", Basic),
+                    ("IoInfo", ctypes.c_ulonglong * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t),
+                ]
+
+            job = k32.CreateJobObjectW(None, None)
+            if not job:
+                return
+            info = Extended()
+            info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                return
+            _job = job
+        k32.AssignProcessToJobObject(_job, wintypes.HANDLE(int(proc._handle)))
+    except Exception:
+        pass  # the child still runs; it just is not tied to us
+
+
 class ManagedProcess:
     def __init__(self, argv: list[str], env: dict | None = None, keep_lines: int = 400):
         self.argv = list(argv)
@@ -32,6 +94,7 @@ class ManagedProcess:
                 cwd=os.path.dirname(self.argv[0]) or None,
                 creationflags=flags,
             )
+            _tie_to_this_process(self._proc)
             threading.Thread(target=self._pump, args=(self._proc,), daemon=True).start()
 
     def _pump(self, proc) -> None:

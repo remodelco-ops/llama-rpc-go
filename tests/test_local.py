@@ -110,6 +110,35 @@ class Procs(unittest.TestCase):
         p.stop()
         self.assertFalse(p.running)
 
+    @unittest.skipUnless(sys.platform.startswith("win"), "Windows job objects")
+    def test_child_dies_when_the_app_is_killed(self):
+        """Closing LlamaLink without Stop must not leave a worker holding the GPU."""
+        import subprocess
+
+        parent_code = (
+            "import sys,time\n"
+            "from llamalink.procs import ManagedProcess\n"
+            "p=ManagedProcess([sys.executable,'-c','import time;time.sleep(120)'])\n"
+            "p.start()\nprint(p._proc.pid,flush=True)\ntime.sleep(120)\n"
+        )
+        root = str(Path(__file__).resolve().parent.parent)
+        parent = subprocess.Popen([sys.executable, "-c", parent_code], cwd=root,
+                                  stdout=subprocess.PIPE, text=True)
+        child_pid = int(parent.stdout.readline())
+
+        def alive(pid):
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                 capture_output=True, text=True).stdout
+            return str(pid) in out
+
+        self.assertTrue(alive(child_pid))
+        parent.kill()  # like closing the window or ending it in Task Manager
+        parent.wait(10)
+        deadline = time.time() + 10
+        while alive(child_pid) and time.time() < deadline:
+            time.sleep(0.2)
+        self.assertFalse(alive(child_pid), "child was left running")
+
     def test_exit_code(self):
         p = ManagedProcess([sys.executable, "-c", "import sys;sys.exit(3)"])
         p.start()
