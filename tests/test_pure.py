@@ -207,7 +207,7 @@ class Memory(unittest.TestCase):
     def test_verdicts(self):
         from llamalink import models
 
-        gb = 1024
+        gb = 1e9 / (1 << 20)  # one decimal gigabyte in MiB
         # the real case: 335 GB model, about 144 GB of GPUs, 128 GB of memory
         verdict, text = models.memory_verdict(335 * gb, 144 * gb, 128 * gb)
         self.assertEqual(verdict, "no")

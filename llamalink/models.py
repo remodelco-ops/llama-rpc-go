@@ -40,7 +40,7 @@ def file_size(path: str) -> int:
 
 def memory_verdict(size_mb: float, gpu_free_mb: float, ram_total_mb: float) -> tuple[str, str]:
     """('ok' | 'slow' | 'no', plain explanation) for loading a model of this size."""
-    gb = lambda mb: f"{mb / 1024:,.0f} GB"
+    gb = lambda mb: f"{mb * (1 << 20) / 1e9:,.0f} GB"  # same units as the model list
     if ram_total_mb and size_mb > gpu_free_mb + ram_total_mb:
         return "no", (
             f"This model is {gb(size_mb)}. The graphics cards on all linked PCs have "
