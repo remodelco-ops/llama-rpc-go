@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LlamaLink</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --ink: #1d1c1a; --soft: #6a665f; --line: #e2dfd7;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --warn: #a15c00; --bad: #a3271f; --good: #1f6f5c;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171715; --card: #21211e; --ink: #ecebe6; --soft: #a19d94; --line: #34332f;
+            --accent: #58b8a0; --accent-ink: #0d1f1a; --warn: #e0a243; --bad: #ef8177; --good: #58b8a0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 20px 80px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  p { margin: 0 0 10px; }
+  .soft { color: var(--soft); }
+  .small { font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+           color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  button:hover { border-color: var(--soft); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent);
+                   font-weight: 600; }
+  button.big { padding: 12px 22px; font-size: 17px; }
+  button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=number], select {
+    font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--ink); width: 100%; }
+  label { display: block; font-size: 14px; color: var(--soft); margin: 12px 0 4px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > .grow { flex: 1; min-width: 180px; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .choices { grid-template-columns: 1fr; } }
+  .choice { text-align: left; padding: 18px; border-radius: 12px; height: 100%; }
+  .choice b { display: block; font-size: 18px; margin-bottom: 4px; }
+  .code { font: 600 34px/1.2 var(--mono); letter-spacing: .12em; user-select: all; }
+  .mono { font-family: var(--mono); font-size: 14px; }
+  pre { font: 13px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line);
+        border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0 0; white-space: pre-wrap;
+        word-break: break-word; }
+  .pill { display: inline-block; font-size: 13px; padding: 1px 9px; border-radius: 99px;
+          border: 1px solid var(--line); color: var(--soft); }
+  .pill.good { color: var(--good); border-color: var(--good); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  .helper { border-top: 1px solid var(--line); padding: 12px 0; }
+  .helper:first-of-type { border-top: 0; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: grid; grid-template-columns: 26px 1fr; gap: 4px; padding: 7px 0; }
+  .steps .detail { grid-column: 2; font-size: 14px; color: var(--soft); word-break: break-word; }
+  .steps .error .detail { color: var(--bad); }
+  .mark { font-weight: 700; }
+  .done .mark { color: var(--good); } .error .mark { color: var(--bad); }
+  .skipped .mark { color: var(--warn); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line);
+          border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
+          vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .address { font: 600 20px/1.3 var(--mono); word-break: break-all; }
+  .err { color: var(--bad); }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--soft); font-size: 14px; }
+  .snippet { margin-top: 14px; }
+  .snippet .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>LlamaLink</h1>
+    <span class="soft small" id="who"></span>
+  </header>
+  <div id="app"><p class="soft">Starting…</p></div>
+</main>
+
+<script>
+const TOKEN = "__TOKEN__";
+const app = document.getElementById("app");
+let S = null;          // last state from the app
+let models = null;     // {models, folders}
+let screenKey = "";    // which screen is drawn
+const form = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "" };
+let formLoaded = false;
+
+async function api(path, body) {
+  const opt = { headers: { "X-LL-Token": TOKEN } };
+  if (body !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = id => document.getElementById(id);
+function set(id, html) { const el = $(id); if (el && el.innerHTML !== html) el.innerHTML = html; }
+
+function gpuText(gpus) {
+  if (!gpus || !gpus.length) return "No graphics card found (will use the processor)";
+  return gpus.map(g => g.total_mb
+    ? `${esc(g.name)}, ${(g.free_mb / 1024).toFixed(1)} of ${(g.total_mb / 1024).toFixed(0)} GB free`
+    : esc(g.name)).join("<br>");
+}
+
+async function act(fn, errId) {
+  if (errId) set(errId, "");
+  try { await fn(); await refresh(); }
+  catch (e) { if (errId) set(errId, esc(e.message)); else alert(e.message); }
+}
+
+function copy(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    const old = btn.textContent; btn.textContent = "Copied";
+    setTimeout(() => (btn.textContent = old), 1200);
+  });
+}
+
+/* ------------------------------------------------------------ choose role */
+
+function drawChoose() {
+  app.innerHTML = `
+    <div class="card">
+      <h2>What should this PC do?</h2>
+      <p class="soft">Run LlamaLink on every PC you want to link. Pick one host. The rest are helpers.</p>
+      <div class="choices">
+        <button class="choice" onclick="act(() => api('/api/role', {role:'host'}))">
+          <b>Be the host</b>
+          <span class="soft">This PC holds the model file and gives out the address your apps use.</span>
+        </button>
+        <button class="choice" onclick="act(() => api('/api/role', {role:'helper'}))">
+          <b>Join as helper</b>
+          <span class="soft">This PC lends its graphics card to a host on the same network or cable.</span>
+        </button>
+      </div>
+      <p class="err small" id="roleErr" style="margin-top:12px"></p>
+    </div>
+    <div class="card">
+      <h2>This PC</h2>
+      <p id="thisPc"></p>
+    </div>`;
+}
+function updateChoose() {
+  set("roleErr", esc(S.role_error));
+  set("thisPc", gpuText(S.sysinfo.gpus));
+}
+
+/* ----------------------------------------------------------------- helper */
+
+function drawHelper() {
+  app.innerHTML = `
+    <div class="card">
+      <h2>This PC is a helper</h2>
+      <p class="soft">On the host PC, this helper appears by itself. Type this code there to link it:</p>
+      <p class="code" id="hCode"></p>
+      <p class="small soft">Only type it into LlamaLink on a PC you trust.
+        <button class="link" onclick="if(confirm('Make a new code? The host will have to link again.')) act(() => api('/api/newcode', {}))">Make a new code</button></p>
+    </div>
+    <div class="card">
+      <h2>Status</h2>
+      <p id="hStatus"></p>
+      <p class="small soft" id="hJob"></p>
+      <details><summary>Worker log</summary><pre id="hLog"></pre></details>
+    </div>
+    <div class="card">
+      <h2>This PC</h2>
+      <p id="hGpu"></p>
+      <p class="small soft" id="hAddr"></p>
+    </div>
+    <p><button onclick="act(() => api('/api/role', {role:''}))">Stop being a helper</button></p>`;
+}
+function updateHelper() {
+  const h = S.helper;
+  set("hCode", esc(h.code.slice(0, 4) + " " + h.code.slice(4)));
+  const w = h.worker;
+  set("hStatus", w.running
+    ? `<span class="pill good">Working</span> Lending this PC to the host at ${esc(h.last_host || "?")} (llama.cpp ${esc(w.tag)}).`
+    : h.last_host
+      ? `<span class="pill">Linked</span> Waiting for the host to click Synchronize.`
+      : `<span class="pill">Waiting</span> Not linked to a host yet.`);
+  set("hJob", h.job.state === "idle" ? "" : esc(h.job.message));
+  set("hLog", esc((w.log || []).join("\n") || "Nothing yet."));
+  set("hGpu", gpuText(S.sysinfo.gpus));
+  set("hAddr", "If the host cannot see this PC, add it there by address: " +
+    (S.addresses.length ? S.addresses.map(a => `<span class="mono">${esc(a)}:${h.port}</span>`).join(" or ") : "no network found"));
+}
+
+/* ------------------------------------------------------------------- host */
+
+function drawHost() {
+  app.innerHTML = `
+    <div class="card">
+      <h2>1. Helpers</h2>
+      <div id="helpers"></div>
+      <details><summary>A helper is not showing up</summary>
+        <p class="small soft" style="margin-top:8px">Type the address shown on the helper's screen.</p>
+        <div class="row">
+          <input class="grow" type="text" id="addAddr" placeholder="192.168.1.50:8766">
+          <button onclick="act(() => api('/api/add', {address: $('addAddr').value}), 'addErr')">Add</button>
+        </div>
+        <p class="err small" id="addErr"></p>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>2. Model</h2>
+      <div class="row">
+        <label style="margin:0"><input type="radio" name="src" value="file" onchange="setSource('file')"> A file on this PC</label>
+        <label style="margin:0"><input type="radio" name="src" value="hf" onchange="setSource('hf')"> Download from Hugging Face</label>
+      </div>
+      <div id="srcFile">
+        <label for="modelSel">Model file (.gguf)</label>
+        <select id="modelSel" onchange="form.path = this.value"></select>
+        <details><summary>My model is in another folder</summary>
+          <div class="row" style="margin-top:8px">
+            <input class="grow" type="text" id="folder" placeholder="D:\\models">
+            <button onclick="addFolder()">Add folder</button>
+          </div>
+          <p class="err small" id="folderErr"></p>
+          <p class="small soft" id="folders"></p>
+        </details>
+      </div>
+      <div id="srcHf" class="hidden">
+        <label for="hf">Hugging Face repo, with the size after a colon</label>
+        <input type="text" id="hf" placeholder="unsloth/Qwen3-30B-A3B-GGUF:Q4_K_M" oninput="form.hf = this.value">
+      </div>
+      <details><summary>More options</summary>
+        <label><input type="checkbox" id="share" onchange="form.share = this.checked">
+          Let other devices on my network use the address (adds a key)</label>
+        <label for="ctx">Context size in tokens (blank = the model's own)</label>
+        <input type="number" id="ctx" min="0" step="1024" oninput="form.ctx = this.value">
+        <label for="extra">Extra llama-server options</label>
+        <input type="text" id="extra" placeholder="--threads 8" oninput="form.extra = this.value">
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>3. Synchronize</h2>
+      <div class="row">
+        <button class="primary big" id="syncBtn" onclick="startSync()">Synchronize</button>
+        <button id="stopBtn" onclick="act(() => api('/api/stop', {}))">Stop</button>
+        <span class="err small" id="syncErr"></span>
+      </div>
+      <ul class="steps" id="steps" style="margin-top:14px"></ul>
+      <details id="logBox" class="hidden"><summary>Server log</summary><pre id="srvLog"></pre></details>
+    </div>
+
+    <div class="card hidden" id="endCard">
+      <h2>Your address</h2>
+      <div id="endpoint"></div>
+    </div>
+    <p><button onclick="if(confirm('Stop hosting and go back?')) act(() => api('/api/role', {role:''}))">Stop being the host</button></p>`;
+  document.querySelector(`input[name=src][value=${form.source}]`).checked = true;
+  setSource(form.source);
+  $("hf").value = form.hf; $("share").checked = form.share;
+  $("ctx").value = form.ctx; $("extra").value = form.extra;
+  loadModels();
+}
+
+function setSource(src) {
+  form.source = src;
+  $("srcFile").classList.toggle("hidden", src !== "file");
+  $("srcHf").classList.toggle("hidden", src !== "hf");
+}
+
+async function loadModels() {
+  try { models = await api("/api/models"); } catch (e) { return; }
+  const sel = $("modelSel");
+  if (!sel) return;
+  if (!models.models.length) {
+    sel.innerHTML = `<option value="">No .gguf files found. Add a folder below.</option>`;
+  } else {
+    sel.innerHTML = models.models.map(m =>
+      `<option value="${esc(m.path)}">${esc(m.name)} (${m.size_gb} GB)</option>`).join("");
+    if (models.models.some(m => m.path === form.path)) sel.value = form.path;
+    form.path = sel.value;
+  }
+  set("folders", "Looking in: " + (models.folders.map(esc).join(", ") || "nowhere yet"));
+}
+
+async function addFolder() {
+  set("folderErr", "");
+  try { await api("/api/folder", { path: $("folder").value }); $("folder").value = ""; await loadModels(); }
+  catch (e) { set("folderErr", esc(e.message)); }
+}
+
+function startSync() {
+  const model = form.source === "hf" ? { hf: form.hf.trim() } : { path: form.path };
+  act(() => api("/api/sync", { model, share: form.share, ctx: Number(form.ctx) || 0, extra: form.extra }), "syncErr");
+}
+
+async function linkHelper(id) {
+  const code = $("code-" + id).value;
+  const err = "err-" + id;
+  act(() => api("/api/link", { id, code }), err);
+}
+
+const MARK = { done: "✓", error: "✕", skipped: "–", pending: "·" };
+
+function updateHost() {
+  const h = S.host;
+  if (!formLoaded) {
+    formLoaded = true;
+    const st = h.settings, lm = st.last_model || {};
+    form.share = !!st.share; form.ctx = st.ctx || ""; form.extra = st.extra || "";
+    if (lm.hf) { form.source = "hf"; form.hf = lm.hf; } else if (lm.path) { form.path = lm.path; }
+    drawHost();
+  }
+  // helpers: redraw only when the list or its facts change, so typing a code is not interrupted
+  const sig = JSON.stringify(h.helpers);
+  const box = $("helpers");
+  if (box.dataset.sig !== sig) {
+    const typed = {};
+    box.querySelectorAll("input").forEach(i => (typed[i.id] = i.value));
+    const focus = document.activeElement && document.activeElement.id;
+    box.dataset.sig = sig;
+    box.innerHTML = h.helpers.length ? h.helpers.map(x => `
+      <div class="helper">
+        <div class="row">
+          <b class="grow">${esc(x.name)}</b>
+          ${x.linked
+            ? `<span class="pill ${x.online ? "good" : "bad"}">${x.online ? (x.worker ? "Working" : "Linked") : "Not reachable"}</span>
+               <button onclick="act(() => api('/api/unlink', {id:'${esc(x.id)}'}))">Unlink</button>`
+            : `<input type="text" id="code-${esc(x.id)}" placeholder="Code on its screen" style="width:190px" maxlength="12"
+                 onkeydown="if(event.key==='Enter') linkHelper('${esc(x.id)}')">
+               <button class="primary" onclick="linkHelper('${esc(x.id)}')">Link</button>`}
+        </div>
+        <div class="small soft">
+          ${x.linked && x.gpus.length ? gpuText(x.gpus) + "<br>" : ""}
+          ${esc(x.address || x.addresses.join(", "))}
+          ${x.rate_mbit ? ` · link about ${x.rate_mbit.toLocaleString()} Mbit/s` : ""}
+        </div>
+        <div class="err small" id="err-${esc(x.id)}">${x.linked ? esc(x.error) : ""}</div>
+      </div>`).join("")
+      : `<p class="soft">Looking for helpers… Start LlamaLink on another PC and choose
+         "Join as helper". With none, the model runs on this PC alone.</p>`;
+    for (const id in typed) if ($(id)) $(id).value = typed[id];
+    if (focus && $(focus)) $(focus).focus();
+  }
+
+  const working = h.status === "working";
+  $("syncBtn").disabled = working;
+  $("syncBtn").textContent = h.status === "ready" ? "Synchronize again" : working ? "Working…" : "Synchronize";
+  $("stopBtn").classList.toggle("hidden", !(working || h.status === "ready"));
+  set("steps", h.steps.map(s => `
+    <li class="${s.status}">
+      <span class="mark">${s.status === "running" ? '<span class="spin"></span>' : MARK[s.status] || ""}</span>
+      <span>${esc(s.title)}</span>
+      <span class="detail">${esc(s.detail)}</span>
+    </li>`).join(""));
+  $("logBox").classList.toggle("hidden", !h.server_log.length);
+  set("srvLog", esc(h.server_log.join("\n")));
+
+  const e = h.endpoint;
+  $("endCard").classList.toggle("hidden", !e.urls);
+  if (e.urls) {
+    const sig2 = JSON.stringify(e);
+    if ($("endpoint").dataset.sig !== sig2) {
+      $("endpoint").dataset.sig = sig2;
+      window._copies = [];
+      const cp = text => { window._copies.push(text); return `<button onclick="copy(window._copies[${window._copies.length - 1}], this)">Copy</button>`; };
+      $("endpoint").innerHTML = `
+        <p class="soft">Paste this into any app that asks for an OpenAI-compatible address.</p>
+        ${e.urls.map((u, i) => `<div class="row" style="margin-bottom:8px">
+            <span class="address grow">${esc(u)}</span>${cp(u)}
+            <span class="small soft">${i === 0 ? "from this PC" : "from other devices"}</span></div>`).join("")}
+        ${e.api_key ? `<div class="row"><span class="grow">Key: <span class="mono">${esc(e.api_key)}</span></span>${cp(e.api_key)}</div>` : ""}
+        ${e.shared ? "" : `<p class="small soft">Only this PC can use it. To use it from other devices, tick the option under "More options" and synchronize again.</p>`}
+        <details><summary>Settings for common apps</summary>
+          ${e.snippets.map(s => `<div class="snippet">
+            <div class="head"><b>${esc(s.app)}</b>${cp(s.text)}</div>
+            ${s.note ? `<div class="small soft">${esc(s.note)}</div>` : ""}
+            <pre>${esc(s.text)}</pre></div>`).join("")}
+        </details>`;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------- loop */
+
+async function refresh() {
+  try { S = await api("/api/state"); }
+  catch (e) {
+    screenKey = "";
+    app.innerHTML = `<div class="card"><h2>LlamaLink is not running</h2>
+      <p class="soft">Start it again, then reload this page.</p></div>`;
+    return;
+  }
+  document.getElementById("who").textContent = `${S.sysinfo.hostname} · v${S.version}`;
+  const key = S.role || "choose";
+  if (key !== screenKey) {
+    screenKey = key;
+    if (key === "helper") drawHelper();
+    else if (key === "host") { formLoaded = false; app.innerHTML = '<div id="helpers"></div>'; }
+    else drawChoose();
+  }
+  if (key === "helper") updateHelper();
+  else if (key === "host") updateHost();
+  else updateChoose();
+}
+
+refresh();
+setInterval(refresh, 1000);
+setInterval(() => { if (S && S.role === "host" && S.host.status !== "working") loadModels(); }, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.run/
+build/
+dist/
+*.spec
+.claude/
