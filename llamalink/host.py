@@ -290,7 +290,7 @@ class Host:
         self.steps.append(step)
         return step
 
-    def sync(self, model: dict, share: bool, ctx: int, extra: str,
+    def sync(self, model: dict, share: bool, settings: dict | None = None,
              workers_only: bool = False, tag: str = "") -> None:
         tag = (tag or "").strip().lower()
         if tag and not releases.TAG_RE.match(tag):
@@ -302,7 +302,7 @@ class Host:
                 raise PeerError("Already working.")
             self.status = "working"
         self.workers_only, self.workers = bool(workers_only), []
-        self.cfg.set(pinned_tag=tag, share=bool(share), ctx=int(ctx or 0), extra=extra or "")
+        self.cfg.set(pinned_tag=tag, share=bool(share), server=commands.clean_settings(settings))
         if model:
             self.cfg.set(last_model=model)
         if share and not self.cfg["api_key"]:
@@ -517,8 +517,7 @@ class Host:
             self.server_port,
             share=share,
             api_key=self.cfg["api_key"],
-            ctx=self.cfg["ctx"],
-            extra=self.cfg["extra"],
+            settings=self.cfg["server"],
         )[1:]
         self.server = ManagedProcess(argv, self.rt.env(tag))
         self.share_active = share
@@ -560,7 +559,18 @@ class Host:
         return {
             "reply": reply,
             "tokens_per_second": (data.get("timings") or {}).get("predicted_per_second"),
+            "ctx": self._context_in_use(head),
         }
+
+    def _context_in_use(self, head: dict):
+        """Tokens of context each chat really got, as the running server reports it."""
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{self.server_port}/props", headers=head)
+            with urllib.request.urlopen(req, timeout=10) as r:
+                props = json.load(r)
+            return int(props["default_generation_settings"]["n_ctx"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     # stop ------------------------------------------------------------------
 
@@ -599,6 +609,7 @@ class Host:
             urls += [f"http://{ip}:{self.server_port}/v1" for ip in netinfo.local_ipv4()]
         key = self.cfg["api_key"] if self.share_active else ""
         return {
+            "ctx": self.test.get("ctx"),
             "urls": urls,
             "api_key": key,
             "shared": self.share_active,
@@ -621,8 +632,7 @@ class Host:
             "server_log": self.server.tail(30) if self.server else [],
             "settings": {
                 "share": self.cfg["share"],
-                "ctx": self.cfg["ctx"],
-                "extra": self.cfg["extra"],
+                "server": commands.clean_settings(self.cfg["server"]),
                 "last_model": self.cfg["last_model"],
                 "tag": self.cfg["pinned_tag"],
             },

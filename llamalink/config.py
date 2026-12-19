@@ -14,8 +14,7 @@ DEFAULTS = {
     "model_folders": [],
     "last_model": {},
     "share": False,
-    "ctx": 0,
-    "extra": "",
+    "server": {},  # see commands.DEFAULT_SETTINGS
     "pinned_tag": "",
     "backend": "auto",
     "api_key": "",

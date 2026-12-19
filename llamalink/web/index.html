@@ -90,7 +90,9 @@ const app = document.getElementById("app");
 let S = null;          // last state from the app
 let models = null;     // {models, folders}
 let screenKey = "";    // which screen is drawn
-const picks = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "", tag: "", workersOnly: false };
+const picks = { source: "file", path: "", hf: "", share: false, tag: "", workersOnly: false };
+let settings = {};   // server settings, see the Settings card
+const CTX_CHOICES = [8192, 16384, 32768, 65536, 131072, 262144];
 let formLoaded = false;
 
 async function api(path, body) {
@@ -239,13 +241,123 @@ function drawHost() {
         <label for="hf">Hugging Face repo, with the size after a colon</label>
         <input type="text" id="hf" placeholder="unsloth/Qwen3-30B-A3B-GGUF:Q4_K_M" oninput="picks.hf = this.value">
       </div>
-      <details><summary>More options</summary>
-        <label><input type="checkbox" id="share" onchange="picks.share = this.checked">
-          Let other devices on my network use the address (adds a key)</label>
-        <label for="ctx">Context size in tokens (blank = the model's own)</label>
-        <input type="number" id="ctx" min="0" step="1024" oninput="picks.ctx = this.value">
-        <label for="extra">Extra llama-server options</label>
-        <input type="text" id="extra" placeholder="--threads 8" oninput="picks.extra = this.value">
+    </div>
+
+    <div class="card">
+      <h2>3. Settings</h2>
+      <p class="small soft">These apply the next time you click Synchronize.</p>
+      <div class="row" style="align-items:flex-end">
+        <div class="grow">
+          <label for="ctxSel">Context size (how much text the model can hold at once)</label>
+          <select id="ctxSel" onchange="ctxChanged()"></select>
+        </div>
+        <div class="grow hidden" id="ctxCustomBox">
+          <label for="ctxCustom">Tokens</label>
+          <input type="number" id="ctxCustom" min="1024" step="1024" oninput="settings.ctx = Number(this.value) || 0">
+        </div>
+        <div class="grow">
+          <label for="parallel">Chats at the same time</label>
+          <select id="parallel" onchange="settings.parallel = Number(this.value)">
+            <option value="0">Automatic</option><option value="1">1</option><option value="2">2</option>
+            <option value="4">4</option><option value="8">8</option>
+          </select>
+        </div>
+      </div>
+      <p class="small soft" id="ctxHint" style="margin-top:8px"></p>
+      <label><input type="checkbox" id="share" onchange="picks.share = this.checked">
+        Let other devices on my network use the address (adds a key)</label>
+      <details><summary>More settings</summary>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow">
+            <label for="kv">Context memory precision</label>
+            <select id="kv" onchange="settings.kv = this.value">
+              <option value="">Full (default)</option>
+              <option value="q8_0">Compact: about half the memory</option>
+              <option value="q4_0">Smallest: about a quarter, slightly less exact</option>
+            </select>
+          </div>
+          <div class="grow">
+            <label for="reasoning">Thinking (reasoning models)</label>
+            <select id="reasoning" onchange="settings.reasoning = this.value">
+              <option value="">Automatic</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow">
+            <label for="spec">Speculative decoding (drafts several tokens at once)</label>
+            <select id="spec" onchange="settings.spec = this.value; specChanged()">
+              <option value="">Off (default)</option>
+              <option value="draft-mtp">MTP: for models that ship with MTP heads</option>
+              <option value="ngram-mod">N-gram: any model, helps with repeated text</option>
+            </select>
+          </div>
+          <div class="grow hidden" id="specNBox">
+            <label for="specN">Tokens drafted per step (blank = 3)</label>
+            <input type="number" id="specN" min="0" max="64" step="1" oninput="settings.spec_n = Number(this.value) || 0">
+          </div>
+          <div class="grow">
+            <label for="flash">Flash attention</label>
+            <select id="flash" onchange="settings.flash = this.value">
+              <option value="">Automatic</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+          </div>
+        </div>
+        <p class="small soft" id="specHint" style="margin-top:6px"></p>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow">
+            <label for="gpuLayers">Layers on graphics cards (blank = fit automatically, or "all")</label>
+            <input type="text" id="gpuLayers" placeholder="automatic" oninput="settings.gpu_layers = this.value">
+          </div>
+          <div class="grow">
+            <label for="reserve">Memory to leave free on each card, MB (blank = 1024)</label>
+            <input type="number" id="reserve" min="0" step="256" oninput="settings.reserve_mb = Number(this.value) || 0">
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow"><label for="threads">CPU threads (blank = automatic)</label>
+            <input type="number" id="threads" min="0" step="1" oninput="settings.threads = Number(this.value) || 0"></div>
+          <div class="grow"><label for="batch">Batch size (blank = 2048)</label>
+            <input type="number" id="batch" min="0" step="256" oninput="settings.batch = Number(this.value) || 0"></div>
+          <div class="grow"><label for="ubatch">Physical batch (blank = 512)</label>
+            <input type="number" id="ubatch" min="0" step="128" oninput="settings.ubatch = Number(this.value) || 0"></div>
+        </div>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow"><label for="cpuMoe">MoE experts kept in system memory (blank = none, "all", or first N layers)</label>
+            <input type="text" id="cpuMoe" placeholder="none" oninput="settings.cpu_moe = this.value"></div>
+          <div class="grow"><label for="moeCache">GPU cache for those experts, MB (blank = default)</label>
+            <input type="number" id="moeCache" min="0" step="256" oninput="settings.moe_cache_mb = Number(this.value) || 0"></div>
+        </div>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow"><label for="loadMode">How the model file is loaded</label>
+            <select id="loadMode" onchange="settings.load_mode = this.value">
+              <option value="">Automatic</option>
+              <option value="mmap">Memory-mapped</option>
+              <option value="mlock">Locked in memory (no swapping)</option>
+              <option value="mmap+mlock">Memory-mapped and locked</option>
+              <option value="dio">Direct disk reads</option>
+              <option value="none">Plain read</option>
+            </select></div>
+          <div class="grow"><label for="split">Share of the model per device (blank = by free memory), e.g. 3,1,1</label>
+            <input type="text" id="split" placeholder="automatic" oninput="settings.tensor_split = this.value"></div>
+        </div>
+        <p class="small soft" style="margin-top:6px">Device order for the split is the one in the server log:
+          helpers first, then this PC's cards. Setting it turns off automatic fitting.</p>
+        <p class="small soft" style="margin-top:12px">Defaults for replies. Most chat apps send their own and override these.</p>
+        <div class="row" style="align-items:flex-end">
+          <div class="grow"><label for="temp">Temperature</label>
+            <input type="number" id="temp" min="0" max="5" step="0.05" placeholder="0.8" oninput="settings.temp = this.value"></div>
+          <div class="grow"><label for="topP">Top-p</label>
+            <input type="number" id="topP" min="0" max="1" step="0.01" placeholder="0.95" oninput="settings.top_p = this.value"></div>
+          <div class="grow"><label for="topK">Top-k</label>
+            <input type="number" id="topK" min="0" step="1" placeholder="40" oninput="settings.top_k = this.value"></div>
+          <div class="grow"><label for="repeat">Repeat penalty</label>
+            <input type="number" id="repeat" min="0" max="5" step="0.01" placeholder="1.0" oninput="settings.repeat_penalty = this.value"></div>
+          <div class="grow"><label for="maxTokens">Longest reply, tokens</label>
+            <input type="number" id="maxTokens" min="0" step="256" placeholder="no limit" oninput="settings.max_tokens = Number(this.value) || 0"></div>
+        </div>
+        <label for="extra">Any other llama-server options, exactly as you would type them</label>
+        <input type="text" id="extra" placeholder="--threads 8" oninput="settings.extra = this.value">
       </details>
       <details id="otherApp"><summary>Use the helpers from my own llama-server</summary>
         <p class="small soft" style="margin-top:8px">For a llama-server you start yourself from an official
@@ -265,7 +377,7 @@ function drawHost() {
     </div>
 
     <div class="card">
-      <h2>3. Synchronize</h2>
+      <h2>4. Synchronize</h2>
       <div class="row">
         <button class="primary big" id="syncBtn" onclick="startSync()">Synchronize</button>
         <button id="stopBtn" onclick="act(() => api('/api/stop', {}))">Stop</button>
@@ -283,10 +395,58 @@ function drawHost() {
   document.querySelector(`input[name=src][value=${picks.source}]`).checked = true;
   setSource(picks.source);
   $("hf").value = picks.hf; $("share").checked = picks.share;
-  $("ctx").value = picks.ctx; $("extra").value = picks.extra;
+  fillSettings();
   $("tag").value = picks.tag; $("workersOnly").checked = picks.workersOnly;
   if (picks.tag) $("otherApp").open = true;
   loadModels();
+}
+
+function fillSettings() {
+  const s = settings, ctx = Number(s.ctx) || 0;
+  const sel = $("ctxSel");
+  sel.innerHTML = `<option value="0">Automatic (as much as fits, at least 4,096)</option>` +
+    CTX_CHOICES.map(n => `<option value="${n}">${n.toLocaleString()} tokens</option>`).join("") +
+    `<option value="custom">Other…</option>`;
+  const preset = ctx === 0 || CTX_CHOICES.includes(ctx);
+  sel.value = preset ? String(ctx) : "custom";
+  $("ctxCustomBox").classList.toggle("hidden", preset);
+  $("ctxCustom").value = preset ? "" : ctx;
+  $("parallel").value = [0, 1, 2, 4, 8].includes(s.parallel) ? String(s.parallel) : "0";
+  $("kv").value = s.kv || ""; $("reasoning").value = s.reasoning || "";
+  $("gpuLayers").value = s.gpu_layers || ""; $("reserve").value = s.reserve_mb || "";
+  $("temp").value = s.temp ?? ""; $("topP").value = s.top_p ?? ""; $("topK").value = s.top_k ?? "";
+  $("repeat").value = s.repeat_penalty ?? ""; $("maxTokens").value = s.max_tokens || "";
+  $("extra").value = s.extra || "";
+  $("threads").value = s.threads || ""; $("batch").value = s.batch || ""; $("ubatch").value = s.ubatch || "";
+  $("cpuMoe").value = s.cpu_moe || ""; $("moeCache").value = s.moe_cache_mb || "";
+  $("loadMode").value = s.load_mode || ""; $("split").value = s.tensor_split || "";
+  $("spec").value = s.spec || ""; $("specN").value = s.spec_n || ""; $("flash").value = s.flash || "";
+  ctxHint(); specChanged();
+}
+
+function specChanged() {
+  const v = $("spec").value;
+  $("specNBox").classList.toggle("hidden", v !== "draft-mtp");
+  set("specHint", v === "draft-mtp"
+    ? "The server stops with an error if the model has no MTP heads. Not yet tried together with helpers."
+    : v === "ngram-mod" ? "Not yet tried together with helpers." : "");
+}
+
+function ctxChanged() {
+  const v = $("ctxSel").value;
+  $("ctxCustomBox").classList.toggle("hidden", v !== "custom");
+  if (v === "custom") { settings.ctx = Number($("ctxCustom").value) || 0; $("ctxCustom").focus(); }
+  else settings.ctx = Number(v);
+  ctxHint();
+}
+
+function ctxHint() {
+  set("ctxHint", $("ctxSel").value === "0"
+    ? `Automatic gives the model whatever is left after it is loaded. When memory is tight that can be
+       as little as 4,096 tokens, which a chat app's own instructions can use up before you type anything.
+       Pick a size to guarantee it; the model then keeps fewer layers on the graphics cards if it has to.`
+    : `A bigger context uses more memory. If the model no longer fits on the graphics cards, more of it
+       runs from system memory and replies get slower. "Context memory precision" under More settings cuts the cost.`);
 }
 
 function setSource(src) {
@@ -318,7 +478,7 @@ async function addFolder() {
 
 function startSync() {
   const model = picks.source === "hf" ? { hf: picks.hf.trim() } : { path: picks.path };
-  act(() => api("/api/sync", { model, share: picks.share, ctx: Number(picks.ctx) || 0, extra: picks.extra,
+  act(() => api("/api/sync", { model, share: picks.share, settings,
     tag: picks.tag.trim(), workers_only: picks.workersOnly }), "syncErr");
 }
 
@@ -335,7 +495,7 @@ function updateHost() {
   if (!formLoaded) {
     formLoaded = true;
     const st = h.settings, lm = st.last_model || {};
-    picks.share = !!st.share; picks.ctx = st.ctx || ""; picks.extra = st.extra || ""; picks.tag = st.tag || "";
+    picks.share = !!st.share; picks.tag = st.tag || ""; settings = Object.assign({}, st.server);
     if (lm.hf) { picks.source = "hf"; picks.hf = lm.hf; } else if (lm.path) { picks.path = lm.path; }
     drawHost();
   }
@@ -400,7 +560,7 @@ function updateHost() {
           for a big model. Later loads are quicker because the helpers keep a copy.</p>`;
     }
   } else if (e.urls) {
-    const sig2 = JSON.stringify(e);
+    const sig2 = JSON.stringify([e, h.settings.server.ctx]);
     if ($("endpoint").dataset.sig !== sig2) {
       $("endpoint").dataset.sig = sig2;
       window._copies = [];
@@ -410,8 +570,12 @@ function updateHost() {
         ${e.urls.map((u, i) => `<div class="row" style="margin-bottom:8px">
             <span class="address grow">${esc(u)}</span>${cp(u)}
             <span class="small soft">${i === 0 ? "from this PC" : "from other devices"}</span></div>`).join("")}
+        ${e.ctx ? `<p>Context in use: <b>${e.ctx.toLocaleString()} tokens</b> per chat.
+            ${(h.settings.server.ctx || 0) > e.ctx
+              ? `<span class="soft">You asked for ${h.settings.server.ctx.toLocaleString()}, but this model supports no more than that.</span>`
+              : e.ctx <= 4096 ? `<span class="err">That is small. Many chat apps need more than this for their own instructions. Choose a context size under Settings and synchronize again.</span>` : ""}</p>` : ""}
         ${e.api_key ? `<div class="row"><span class="grow">Key: <span class="mono">${esc(e.api_key)}</span></span>${cp(e.api_key)}</div>` : ""}
-        ${e.shared ? "" : `<p class="small soft">Only this PC can use it. To use it from other devices, tick the option under "More options" and synchronize again.</p>`}
+        ${e.shared ? "" : `<p class="small soft">Only this PC can use it. To use it from other devices, tick the option under Settings and synchronize again.</p>`}
         <details><summary>Settings for common apps</summary>
           ${e.snippets.map(s => `<div class="snippet">
             <div class="head"><b>${esc(s.app)}</b>${cp(s.text)}</div>

@@ -71,7 +71,7 @@ class Cluster(unittest.TestCase):
         self.assertEqual(status, 200, body)
 
     def sync(self, **extra):
-        payload = {"model": {"path": self.model.name}, "share": False, "ctx": 0, "extra": ""}
+        payload = {"model": {"path": self.model.name}, "share": False, "settings": {}}
         payload.update(extra)
         status, body = call(self.host, "/api/sync", payload)
         self.assertEqual(status, 200, body)
@@ -120,6 +120,17 @@ class Cluster(unittest.TestCase):
         self.assertEqual(argv[argv.index("--host") + 1], "0.0.0.0")
         self.assertEqual(argv[argv.index("--api-key") + 1], key)
 
+    def test_settings_reach_the_server_and_are_remembered(self):
+        view = self.sync(settings={"ctx": 32768, "parallel": 1, "kv": "q8_0"})
+        self.assertEqual(view["status"], "ready", view["steps"])
+        argv = self.host.host.server.argv
+        self.assertEqual(argv[argv.index("-c") + 1], "32768")
+        self.assertEqual(argv[argv.index("-np") + 1], "1")
+        self.assertEqual(argv[argv.index("-ctk") + 1], "q8_0")
+        self.assertEqual(view["settings"]["server"]["ctx"], 32768)
+        self.assertEqual(view["endpoint"]["ctx"], 32768)  # what the server itself reports
+        self.assertEqual(self.host.cfg["server"]["kv"], "q8_0")
+
     def test_no_helpers_still_runs(self):
         view = self.sync()
         self.assertEqual(view["status"], "ready", view["steps"])
@@ -127,7 +138,7 @@ class Cluster(unittest.TestCase):
         self.assertEqual(view["steps"][2]["status"], "skipped")
 
     def test_server_crash_is_reported(self):
-        view = self.sync(extra="--explode")
+        view = self.sync(settings={"extra": "--explode"})
         self.assertEqual(view["status"], "failed")
         self.assertEqual(view["steps"][-1]["status"], "error")
         self.assertIn("failed to load model", view["steps"][-1]["detail"])

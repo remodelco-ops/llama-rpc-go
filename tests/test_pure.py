@@ -188,8 +188,8 @@ class Commands(unittest.TestCase):
 
     def test_server_shared(self):
         argv = commands.server_argv(
-            "s", {"hf": "unsloth/x-GGUF:Q4_K_M"}, [], 8080, share=True, api_key="k", ctx=8192,
-            extra="--threads 8",
+            "s", {"hf": "unsloth/x-GGUF:Q4_K_M"}, [], 8080, share=True, api_key="k",
+            settings={"ctx": 8192, "extra": "--threads 8"},
         )
         self.assertEqual(argv[1:3], ["-hf", "unsloth/x-GGUF:Q4_K_M"])
         self.assertNotIn("--rpc", argv)
@@ -197,6 +197,53 @@ class Commands(unittest.TestCase):
         self.assertEqual(argv[argv.index("--api-key") + 1], "k")
         self.assertEqual(argv[argv.index("-c") + 1], "8192")
         self.assertEqual(argv[-2:], ["--threads", "8"])
+
+    def test_settings_become_options(self):
+        argv = commands.settings_argv({
+            "ctx": "65536", "parallel": 2, "kv": "q8_0", "gpu_layers": "ALL", "reserve_mb": 2048,
+            "reasoning": "off", "max_tokens": 4096, "temp": "0.7", "top_p": 0.9, "top_k": "40",
+            "repeat_penalty": "1.1",
+        })
+        self.assertEqual(argv, [
+            "-c", "65536", "-np", "2", "-ctk", "q8_0", "-ctv", "q8_0", "-ngl", "all",
+            "-fitt", "2048", "-rea", "off", "-n", "4096", "--temp", "0.7", "--top-p", "0.9",
+            "--top-k", "40", "--repeat-penalty", "1.1",
+        ])
+
+    def test_speed_options(self):
+        self.assertEqual(
+            commands.settings_argv({"spec": "draft-mtp", "spec_n": 2, "flash": "on"}),
+            ["-fa", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"],
+        )
+        self.assertEqual(commands.settings_argv({"spec": "ngram-mod", "spec_n": 2}),
+                         ["--spec-type", "ngram-mod"])
+        self.assertEqual(commands.settings_argv({"spec": "draft-eagle9", "spec_n": 2}), [])
+
+    def test_performance_options(self):
+        self.assertEqual(
+            commands.settings_argv({"threads": 16, "batch": 4096, "ubatch": 1024, "cpu_moe": "all",
+                                    "moe_cache_mb": 2048, "load_mode": "mmap+mlock",
+                                    "tensor_split": "3, 1,1"}),
+            ["-t", "16", "-b", "4096", "-ub", "1024", "-cmoe", "--moe-cache-mib", "2048",
+             "-lm", "mmap+mlock", "-ts", "3,1,1"],
+        )
+        self.assertEqual(commands.settings_argv({"cpu_moe": "12"}), ["-ncmoe", "12"])
+        self.assertEqual(
+            commands.settings_argv({"cpu_moe": "some", "load_mode": "fast", "tensor_split": "3;1"}), [])
+
+    def test_default_settings_add_nothing(self):
+        self.assertEqual(commands.settings_argv({}), [])
+        self.assertEqual(commands.settings_argv(None), [])
+        self.assertEqual(commands.settings_argv(commands.DEFAULT_SETTINGS), [])
+
+    def test_bad_settings_fall_back_to_defaults(self):
+        argv = commands.settings_argv({
+            "ctx": "lots", "parallel": -3, "kv": "q2; rm -rf", "gpu_layers": "most",
+            "reasoning": "maybe", "temp": "hot", "top_p": 7, "reserve_mb": None,
+        })
+        self.assertEqual(argv, [])
+        self.assertEqual(commands.clean_settings({"temp": "0"})["temp"], "0")
+        self.assertEqual(commands.settings_argv({"temp": "0"}), ["--temp", "0"])
 
     def test_server_needs_model(self):
         with self.assertRaises(ValueError):

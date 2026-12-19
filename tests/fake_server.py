@@ -25,6 +25,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/props":
+            ctx = int(args[args.index("-c") + 1]) if "-c" in args else 4096
+            return self._send(200, {"default_generation_settings": {"n_ctx": ctx}})
         self._send(200, {"status": "ok"})
 
     def do_POST(self):

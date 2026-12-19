@@ -45,6 +45,28 @@ the OpenAI Python package and curl.
 Windows will ask once whether Python may use the network. Allow it on private
 networks.
 
+## Settings
+
+The host page has a Settings card. Changes apply the next time you click
+Synchronize.
+
+- **Context size.** Left on Automatic, llama.cpp gives the model whatever
+  memory is left after loading, which can be as little as 4,096 tokens. Chat
+  apps often send long instructions of their own, so pick a size if replies
+  fail or cut off. After loading, the page shows the context actually in use.
+- **Chats at the same time**, and whether other devices may use the address.
+- **More settings:** context memory precision (KV cache type), thinking on or
+  off, speculative decoding (MTP or n-gram), flash attention, layers on
+  graphics cards, memory to leave free per card, CPU threads, batch sizes,
+  MoE experts kept in system memory and their GPU cache, how the file is
+  loaded, share of the model per device, default sampling values, and a box
+  for any other `llama-server` option.
+
+Some options depend on the model or the build. Compact context memory needs a
+model whose attention head size divides by 32, MTP needs a model with MTP
+heads, and the MoE cache needs a GPU build. When one does not apply, the
+server stops and the step shows llama.cpp's own error.
+
 ## What to expect
 
 - **It adds capacity, not speed.** A model that fits on one PC runs faster on

@@ -131,8 +131,7 @@ class UIHandler(_Base):
                 node.host.sync(
                     {k: str(v) for k, v in model.items() if k in ("path", "hf") and v},
                     bool(data.get("share")),
-                    int(data.get("ctx") or 0),
-                    str(data.get("extra") or ""),
+                    data.get("settings") if isinstance(data.get("settings"), dict) else {},
                     workers_only,
                     str(data.get("tag") or ""),
                 )
