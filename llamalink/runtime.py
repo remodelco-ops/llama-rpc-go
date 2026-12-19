@@ -29,6 +29,9 @@ class Runtime:
     def releases(self) -> list[dict]:
         return releases.list_releases()
 
+    def release(self, tag: str) -> dict:
+        return releases.get_release(tag)
+
     def pick(self, tag: str, assets: list[dict]) -> list[dict]:
         """The subset of a release's files this PC needs."""
         names = releases.pick_assets([a["name"] for a in assets], tag, self.sysinfo(60), self.backend)

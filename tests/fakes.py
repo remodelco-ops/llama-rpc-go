@@ -39,6 +39,14 @@ class FakeRuntime:
     def releases(self):
         return [{"tag": "b100", "published": "", "assets": [{"name": ASSET, "size": 11}]}]
 
+    def release(self, tag):
+        if tag != "b50":
+            import urllib.error
+
+            raise urllib.error.HTTPError("u", 404, "Not Found", None, None)
+        names = ["llama-b50-bin-win-cpu-x64.zip"] + [f"llama-b50-other-{i}.zip" for i in range(12)]
+        return {"tag": "b50", "published": "", "assets": [{"name": n, "size": 11} for n in names]}
+
     def pick(self, tag, assets):
         names = releases.pick_assets([a["name"] for a in assets], tag, self.sysinfo())
         return [a for a in assets if a["name"] in names]

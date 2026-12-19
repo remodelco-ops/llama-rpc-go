@@ -136,6 +136,8 @@ class Host:
         self.tag = ""
         self.test = {}
         self.share_active = False
+        self.workers_only = False
+        self.workers: list[str] = []
         self._lock = threading.RLock()
         self._models = {"at": 0.0, "list": []}
         self._cancel = threading.Event()
@@ -288,12 +290,21 @@ class Host:
         self.steps.append(step)
         return step
 
-    def sync(self, model: dict, share: bool, ctx: int, extra: str) -> None:
+    def sync(self, model: dict, share: bool, ctx: int, extra: str,
+             workers_only: bool = False, tag: str = "") -> None:
+        tag = (tag or "").strip().lower()
+        if tag and not releases.TAG_RE.match(tag):
+            raise PeerError("A build looks like b13171.")
+        if workers_only and not self.cfg["helpers"]:
+            raise PeerError("Link a helper first.")
         with self._lock:
             if self.status == "working":
                 raise PeerError("Already working.")
             self.status = "working"
-        self.cfg.set(last_model=model, share=bool(share), ctx=int(ctx or 0), extra=extra or "")
+        self.workers_only, self.workers = bool(workers_only), []
+        self.cfg.set(pinned_tag=tag, share=bool(share), ctx=int(ctx or 0), extra=extra or "")
+        if model:
+            self.cfg.set(last_model=model)
         if share and not self.cfg["api_key"]:
             self.cfg.set(api_key="ll-" + secrets.token_hex(16))
         self.steps, self.test = [], {}
@@ -310,15 +321,16 @@ class Host:
             self.tag = tag
             step.update(status="done", detail=f"Build {tag}")
 
-            # 2. this PC
-            step = self._step("Install it on this PC")
-            if not self.rt.installed(tag):
+            # 2. this PC (not needed when another app will run the model)
+            if not self.workers_only:
+                step = self._step("Install it on this PC")
+                if not self.rt.installed(tag):
 
-                def progress(label, done, total, i, n, step=step):
-                    step["detail"] = label + (f" {done * 100 // total}%" if total else "")
+                    def progress(label, done, total, i, n, step=step):
+                        step["detail"] = label + (f" {done * 100 // total}%" if total else "")
 
-                self.rt.install(tag, self.rt.pick(tag, assets), progress)
-            step.update(status="done", detail="Ready")
+                    self.rt.install(tag, self.rt.pick(tag, assets), progress)
+                step.update(status="done", detail="Ready")
 
             # 3. helpers
             workers = []
@@ -331,6 +343,13 @@ class Host:
                 self._step("No helpers linked").update(
                     status="skipped", detail="Running on this PC alone."
                 )
+
+            self.workers = workers
+            if self.workers_only:
+                if not workers:
+                    raise PeerError("No helper could be set up, so there is nothing to connect to.")
+                self.status = "ready"
+                return
 
             # 4. server
             step = self._step("Start the server and load the model")
@@ -356,13 +375,28 @@ class Host:
             self.status = "failed"
 
     def _choose_build(self) -> tuple[str, list[dict]]:
+        pinned = self.cfg["pinned_tag"]
         try:
-            rel = releases.choose_release(
-                self.rt.releases(), self.rt.sysinfo(60), self.rt.backend, self.cfg["pinned_tag"]
-            )
+            recent = self.rt.releases()
+            if pinned and not any(r["tag"] == pinned for r in recent):
+                try:
+                    recent = [self.rt.release(pinned)]
+                except OSError as e:
+                    if getattr(e, "code", 0) == 404:
+                        raise PeerError(f"There is no llama.cpp build {pinned}.") from e
+                    raise
+            if self.workers_only:  # this PC's own files are not needed
+                for rel in recent:
+                    if not pinned or rel["tag"] == pinned:
+                        if len(rel["assets"]) >= 10:
+                            return rel["tag"], rel["assets"]
+                raise PeerError("No llama.cpp build found.")
+            rel = releases.choose_release(recent, self.rt.sysinfo(60), self.rt.backend, pinned)
             return rel["tag"], rel["assets"]
+        except releases.NoBuild as e:
+            raise PeerError(str(e)) from e
         except OSError as e:
-            tags = self.rt.installed_tags()
+            tags = [pinned] if pinned and self.rt.installed(pinned) else ([] if pinned else self.rt.installed_tags())
             if not tags:
                 raise PeerError(f"Could not reach GitHub to find a llama.cpp build ({e}).") from e
             return tags[0], []
@@ -532,6 +566,8 @@ class Host:
     def endpoint(self) -> dict:
         if self.status != "ready":
             return {}
+        if self.workers_only:
+            return {"rpc": ",".join(self.workers), "tag": self.tag}
         urls = [f"http://127.0.0.1:{self.server_port}/v1"]
         if self.share_active:
             urls += [f"http://{ip}:{self.server_port}/v1" for ip in netinfo.local_ipv4()]
@@ -544,7 +580,7 @@ class Host:
         }
 
     def view(self) -> dict:
-        if self.status == "ready" and self.server and not self.server.running:
+        if self.status == "ready" and not self.workers_only and self.server and not self.server.running:
             self.status = "failed"
             self._step("Server").update(
                 status="error", detail="llama-server stopped. " + " | ".join(self.server.tail(4))
@@ -562,6 +598,7 @@ class Host:
                 "ctx": self.cfg["ctx"],
                 "extra": self.cfg["extra"],
                 "last_model": self.cfg["last_model"],
+                "tag": self.cfg["pinned_tag"],
             },
         }
 

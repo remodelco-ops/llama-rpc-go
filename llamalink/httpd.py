@@ -122,15 +122,19 @@ class UIHandler(_Base):
                 node.host.add_folder(str(data.get("path", "")))
             elif path == "/api/sync":
                 model = data.get("model") or {}
-                if not (model.get("path") or model.get("hf")):
-                    raise PeerError("Pick a model first.")
-                if model.get("path") and not os.path.isfile(model["path"]):
-                    raise PeerError("That model file does not exist on this PC.")
+                workers_only = bool(data.get("workers_only"))
+                if not workers_only:
+                    if not (model.get("path") or model.get("hf")):
+                        raise PeerError("Pick a model first.")
+                    if model.get("path") and not os.path.isfile(model["path"]):
+                        raise PeerError("That model file does not exist on this PC.")
                 node.host.sync(
-                    {k: str(v) for k, v in model.items() if k in ("path", "hf")},
+                    {k: str(v) for k, v in model.items() if k in ("path", "hf") and v},
                     bool(data.get("share")),
                     int(data.get("ctx") or 0),
                     str(data.get("extra") or ""),
+                    workers_only,
+                    str(data.get("tag") or ""),
                 )
             elif path == "/api/stop":
                 node.host.stop()

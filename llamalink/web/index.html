@@ -90,7 +90,7 @@ const app = document.getElementById("app");
 let S = null;          // last state from the app
 let models = null;     // {models, folders}
 let screenKey = "";    // which screen is drawn
-const picks = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "" };
+const picks = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "", tag: "", workersOnly: false };
 let formLoaded = false;
 
 async function api(path, body) {
@@ -247,6 +247,21 @@ function drawHost() {
         <label for="extra">Extra llama-server options</label>
         <input type="text" id="extra" placeholder="--threads 8" oninput="picks.extra = this.value">
       </details>
+      <details id="otherApp"><summary>Use the helpers from my own llama-server</summary>
+        <p class="small soft" style="margin-top:8px">For a llama-server you start yourself from an official
+          llama.cpp release. Set its build number here, tick the box, and Synchronize will start matching
+          helpers and give you the option to add.</p>
+        <p class="small" style="color:var(--warn)">This does not work with Unsloth Studio, LM Studio or Ollama.
+          They run modified copies of llama.cpp. Unsloth Studio's copy was tested: it connects to a helper and
+          loads the model, then produces nonsense. For those, load the model with Synchronize above and reuse
+          their downloaded model files.</p>
+        <label for="tag">llama.cpp build for every PC (blank = newest)</label>
+        <div class="row">
+          <input class="grow" type="text" id="tag" placeholder="b13171" oninput="picks.tag = this.value">
+        </div>
+        <label><input type="checkbox" id="workersOnly" onchange="picks.workersOnly = this.checked">
+          Only start the helpers. The other app will load the model.</label>
+      </details>
     </div>
 
     <div class="card">
@@ -261,7 +276,7 @@ function drawHost() {
     </div>
 
     <div class="card hidden" id="endCard">
-      <h2>Your address</h2>
+      <h2>Connect</h2>
       <div id="endpoint"></div>
     </div>
     <p><button onclick="if(confirm('Stop hosting and go back?')) act(() => api('/api/role', {role:''}))">Stop being the host</button></p>`;
@@ -269,6 +284,8 @@ function drawHost() {
   setSource(picks.source);
   $("hf").value = picks.hf; $("share").checked = picks.share;
   $("ctx").value = picks.ctx; $("extra").value = picks.extra;
+  $("tag").value = picks.tag; $("workersOnly").checked = picks.workersOnly;
+  if (picks.tag) $("otherApp").open = true;
   loadModels();
 }
 
@@ -301,7 +318,8 @@ async function addFolder() {
 
 function startSync() {
   const model = picks.source === "hf" ? { hf: picks.hf.trim() } : { path: picks.path };
-  act(() => api("/api/sync", { model, share: picks.share, ctx: Number(picks.ctx) || 0, extra: picks.extra }), "syncErr");
+  act(() => api("/api/sync", { model, share: picks.share, ctx: Number(picks.ctx) || 0, extra: picks.extra,
+    tag: picks.tag.trim(), workers_only: picks.workersOnly }), "syncErr");
 }
 
 async function linkHelper(id) {
@@ -317,7 +335,7 @@ function updateHost() {
   if (!formLoaded) {
     formLoaded = true;
     const st = h.settings, lm = st.last_model || {};
-    picks.share = !!st.share; picks.ctx = st.ctx || ""; picks.extra = st.extra || "";
+    picks.share = !!st.share; picks.ctx = st.ctx || ""; picks.extra = st.extra || ""; picks.tag = st.tag || "";
     if (lm.hf) { picks.source = "hf"; picks.hf = lm.hf; } else if (lm.path) { picks.path = lm.path; }
     drawHost();
   }
@@ -367,8 +385,21 @@ function updateHost() {
   set("srvLog", esc(h.server_log.join("\n")));
 
   const e = h.endpoint;
-  $("endCard").classList.toggle("hidden", !e.urls);
-  if (e.urls) {
+  $("endCard").classList.toggle("hidden", !e.urls && !e.rpc);
+  if (e.rpc) {
+    const sig3 = JSON.stringify(e);
+    if ($("endpoint").dataset.sig !== sig3) {
+      $("endpoint").dataset.sig = sig3;
+      window._copies = ["--rpc " + e.rpc];
+      $("endpoint").innerHTML = `
+        <p class="soft">The helpers are running llama.cpp ${esc(e.tag)} and waiting. Add this option to your own
+          llama-server command. It must be the official ${esc(e.tag)} build.</p>
+        <div class="row"><span class="address grow">--rpc ${esc(e.rpc)}</span>
+          <button onclick="copy(window._copies[0], this)">Copy</button></div>
+        <p class="small soft">The first load sends each helper its share of the model, which can take minutes
+          for a big model. Later loads are quicker because the helpers keep a copy.</p>`;
+    }
+  } else if (e.urls) {
     const sig2 = JSON.stringify(e);
     if ($("endpoint").dataset.sig !== sig2) {
       $("endpoint").dataset.sig = sig2;

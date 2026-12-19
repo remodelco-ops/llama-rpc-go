@@ -69,8 +69,19 @@ host downloads llama.cpp for it and sends it across.
 - **LM Studio and Ollama cannot join the cluster.** They run their own copy of
   llama.cpp without the RPC option. What you can do is reuse their model
   files: LlamaLink lists LM Studio's models folder automatically.
-- **Unsloth** publishes GGUF model files. Type the repo name under "Download
-  from Hugging Face", for example `unsloth/<model>-GGUF:Q4_K_M`.
+- **Unsloth Studio cannot use the helpers either.** It runs a modified copy of
+  llama.cpp. Adding `--rpc` to it fails in one of two ways (tested 2026-12-18
+  with its build 13171): against a helper on a different build it logs
+  `RPC server version mismatch` and ignores the helper; against a helper on
+  the matching official build it connects and loads, then produces nonsense,
+  because its internal operation numbering differs from official llama.cpp.
+  Load the model with LlamaLink's Synchronize instead. Models Unsloth Studio
+  downloaded are in the Hugging Face cache, which LlamaLink lists.
+- **Unsloth** also publishes GGUF model files. Type the repo name under
+  "Download from Hugging Face", for example `unsloth/<model>-GGUF:Q4_K_M`.
+- **Your own llama-server** from an official release can use the helpers: see
+  "Use the helpers from my own llama-server" under the model picker. The
+  build number must match on every PC.
 - The address is for apps that *use* a model: chat front ends, coding
   assistants, your own scripts.
 

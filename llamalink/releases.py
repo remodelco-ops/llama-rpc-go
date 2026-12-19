@@ -50,6 +50,23 @@ def list_releases(max_age: float = 600.0) -> list[dict]:
     return data
 
 
+def get_release(tag: str) -> dict:
+    """One release by tag, for builds too old to be in the recent list."""
+    if not TAG_RE.match(tag):
+        raise ValueError("bad build tag")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{REPO}/releases/tags/{tag}",
+        headers={"User-Agent": "llamalink", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        rel = json.load(r)
+    return {
+        "tag": rel["tag_name"],
+        "published": rel.get("published_at", ""),
+        "assets": [{"name": a["name"], "size": a["size"]} for a in rel.get("assets", [])],
+    }
+
+
 def _min_driver(version: tuple[int, int]) -> float:
     best = None
     for known, driver in sorted(CUDA_MIN_DRIVER.items()):

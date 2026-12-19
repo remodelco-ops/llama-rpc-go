@@ -141,6 +141,39 @@ class Cluster(unittest.TestCase):
         self.assertEqual(view["steps"][2]["status"], "skipped")
         self.assertNotIn("--rpc", self.host.host.server.argv)
 
+    def test_helpers_only_for_another_app(self):
+        """Workers matched to a chosen build, no server here (for Unsloth Studio and the like)."""
+        self.link()
+        status, body = call(self.host, "/api/sync", {"workers_only": True, "tag": "b50"})
+        self.assertEqual(status, 200, body)
+        wait(lambda: self.host.host.status in ("ready", "failed"), 40, "sync to finish")
+        view = call(self.host, "/api/state")[1]["host"]
+        self.assertEqual(view["status"], "ready", view["steps"])
+        self.assertEqual(view["tag"], "b50")
+        worker = f"127.0.0.1:{self.helper.helper.worker_port}"
+        self.assertEqual(view["endpoint"], {"rpc": worker, "tag": "b50"})
+        self.assertIsNone(self.host.host.server)
+        self.assertFalse(self.host_rt.installed("b50"))
+        self.assertTrue(self.helper_rt.installed("b50"))
+        self.assertEqual(self.helper.helper.worker_tag, "b50")
+        self.assertTrue(self.helper.helper.worker.running)
+        # still "ready" on later polls even though no server runs here
+        self.assertEqual(call(self.host, "/api/state")[1]["host"]["status"], "ready")
+        call(self.host, "/api/stop", {})
+        wait(lambda: not self.helper.helper.worker.running, what="worker to stop")
+
+    def test_build_choice_errors(self):
+        self.assertEqual(call(self.host, "/api/sync", {"workers_only": True, "tag": "b50"})[0], 400)
+        self.link()
+        status, body = call(self.host, "/api/sync", {"workers_only": True, "tag": "latest"})
+        self.assertEqual(status, 400)
+        self.assertIn("b13171", body["error"])
+        call(self.host, "/api/sync", {"workers_only": True, "tag": "b77"})
+        wait(lambda: self.host.host.status in ("ready", "failed"), 40, "sync to finish")
+        view = call(self.host, "/api/state")[1]["host"]
+        self.assertEqual(view["status"], "failed")
+        self.assertIn("no llama.cpp build b77", view["steps"][-1]["detail"])
+
     def test_missing_model(self):
         status, body = call(self.host, "/api/sync", {"model": {"path": "Z:/nope.gguf"}})
         self.assertEqual(status, 400)
