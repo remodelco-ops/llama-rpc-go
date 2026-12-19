@@ -1,6 +1,6 @@
 """LlamaLink: point-and-click llama.cpp RPC clusters."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 UI_PORT = 8765
 PEER_PORT = 8766
