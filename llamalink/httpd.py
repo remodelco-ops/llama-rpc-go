@@ -11,7 +11,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import netinfo, releases, signing
+from . import commands, netinfo, releases, signing
 from .host import PeerError
 
 WEB = Path(__file__).parent / "web"
@@ -135,6 +135,9 @@ class UIHandler(_Base):
                     workers_only,
                     str(data.get("tag") or ""),
                 )
+            elif path == "/api/preview":
+                raw = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+                return self.send_json({"options": commands.settings_argv(raw)})
             elif path == "/api/stop":
                 node.host.stop()
             else:

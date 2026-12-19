@@ -128,6 +128,7 @@ class Cluster(unittest.TestCase):
         self.assertEqual(argv[argv.index("-np") + 1], "1")
         self.assertEqual(argv[argv.index("-ctk") + 1], "q8_0")
         self.assertEqual(view["settings"]["server"]["ctx"], 32768)
+        self.assertEqual(view["command"], argv)
         self.assertEqual(view["endpoint"]["ctx"], 32768)  # what the server itself reports
         self.assertEqual(self.host.cfg["server"]["kv"], "q8_0")
 

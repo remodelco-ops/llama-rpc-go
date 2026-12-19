@@ -626,6 +626,7 @@ class Host:
             "endpoint": self.endpoint(),
             "test": self.test,
             "server_log": self.server.tail(30) if self.server else [],
+            "command": list(self.server.argv) if self.server else [],
             "settings": {
                 "share": self.cfg["share"],
                 "server": commands.clean_settings(self.cfg["server"]),

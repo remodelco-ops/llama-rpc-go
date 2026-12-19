@@ -62,6 +62,10 @@ Synchronize.
   loaded, share of the model per device, default sampling values, and a box
   for any other `llama-server` option.
 
+Every setting shows the `llama-server` option it controls (for example `-b`
+for batch size), and the Command box shows the full command line those
+settings produce.
+
 Some options depend on the model or the build. Compact context memory needs a
 model whose attention head size divides by 32, MTP needs a model with MTP
 heads, and the MoE cache needs a GPU build. When one does not apply, the
