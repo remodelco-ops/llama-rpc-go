@@ -12,7 +12,7 @@ def worker_argv(program: str, bind: str, port: int, cache: bool = True) -> list[
 
 KV_TYPES = ("", "q8_0", "q4_0")
 ON_OFF = ("", "on", "off")
-SPEC_TYPES = ("", "draft-mtp", "ngram-mod")
+SPEC_TYPES = ("", "draft-mtp", "draft-dspark", "draft-dflash", "ngram-mod")
 LOAD_MODES = ("", "mmap", "mlock", "mmap+mlock", "none", "dio")
 
 DEFAULT_SETTINGS = {
@@ -25,6 +25,7 @@ DEFAULT_SETTINGS = {
     "flash": "",         # flash attention: "" (auto), on, off
     "spec": "",          # speculative decoding: "" (off), draft-mtp, ngram-mod
     "spec_n": 0,         # tokens drafted per step; 0 = llama.cpp default
+    "spec_model": "",    # drafter file for the draft-* types, when the model does not find its own
     "threads": 0,        # CPU threads; 0 = auto
     "batch": 0,          # logical batch size; 0 = default (2048)
     "ubatch": 0,         # physical batch size; 0 = default (512)
@@ -95,6 +96,7 @@ def clean_settings(raw: dict | None) -> dict:
     layers = str(raw.get("gpu_layers", "") or "").strip().lower()
     if layers == "all" or layers.isdigit():
         out["gpu_layers"] = layers
+    out["spec_model"] = str(raw.get("spec_model", "") or "").strip().strip('"')[:1000]
     out["extra"] = str(raw.get("extra", "") or "")[:2000]
     return out
 
@@ -119,8 +121,11 @@ def settings_argv(settings: dict | None) -> list[str]:
         argv += ["-fa", s["flash"]]
     if s["spec"]:
         argv += ["--spec-type", s["spec"]]
-        if s["spec_n"] and s["spec"].startswith("draft"):
-            argv += ["--spec-draft-n-max", str(s["spec_n"])]
+        if s["spec"].startswith("draft"):
+            if s["spec_model"]:
+                argv += ["-md", s["spec_model"]]
+            if s["spec_n"]:
+                argv += ["--spec-draft-n-max", str(s["spec_n"])]
     if s["threads"]:
         argv += ["-t", str(s["threads"])]
     if s["batch"]:

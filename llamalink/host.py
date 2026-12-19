@@ -355,11 +355,7 @@ class Host:
             note = ""
             if model.get("path"):
                 verdict, text = self._memory_check(model["path"], workers)
-                if verdict == "no":
-                    self._step("Check the model fits").update(status="error", detail=text)
-                    self.status = "failed"
-                    return
-                if verdict == "slow":
+                if verdict in ("no", "slow"):  # a warning only: llama.cpp is the judge
                     self._step("Check the model fits").update(status="skipped", detail=text)
 
             # 5. server

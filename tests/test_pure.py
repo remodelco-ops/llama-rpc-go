@@ -231,6 +231,16 @@ class Commands(unittest.TestCase):
         self.assertEqual(
             commands.settings_argv({"cpu_moe": "some", "load_mode": "fast", "tensor_split": "3;1"}), [])
 
+    def test_drafter_file(self):
+        self.assertEqual(
+            commands.settings_argv({"spec": "draft-dspark", "spec_n": 3,
+                                    "spec_model": '"D:\\m\\dspark-Q8_0.gguf"'}),
+            ["--spec-type", "draft-dspark", "-md", "D:\\m\\dspark-Q8_0.gguf", "--spec-draft-n-max", "3"],
+        )
+        # a drafter file means nothing for the n-gram kind
+        self.assertEqual(commands.settings_argv({"spec": "ngram-mod", "spec_model": "x.gguf"}),
+                         ["--spec-type", "ngram-mod"])
+
     def test_default_settings_add_nothing(self):
         self.assertEqual(commands.settings_argv({}), [])
         self.assertEqual(commands.settings_argv(None), [])
@@ -259,7 +269,7 @@ class Memory(unittest.TestCase):
         verdict, text = models.memory_verdict(335 * gb, 144 * gb, 128 * gb)
         self.assertEqual(verdict, "no")
         self.assertIn("335 GB", text)
-        self.assertIn("cannot load", text)
+        self.assertIn("Trying anyway", text)
         self.assertEqual(models.memory_verdict(100 * gb, 48 * gb, 128 * gb)[0], "slow")
         self.assertEqual(models.memory_verdict(40 * gb, 48 * gb, 128 * gb)[0], "ok")
         # memory size unknown: never block on a guess

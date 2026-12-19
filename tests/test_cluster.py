@@ -186,14 +186,15 @@ class Cluster(unittest.TestCase):
         self.assertEqual(view["status"], "failed")
         self.assertIn("no llama.cpp build b77", view["steps"][-1]["detail"])
 
-    def test_model_too_big_is_refused_before_loading(self):
+    def test_model_bigger_than_memory_warns_but_still_tries(self):
+        """llama.cpp can leave huge lookup tables on disk, so size alone must not block."""
         self.host_rt.gpus = []
         self.host_rt.ram_total_mb = 0.000001  # smaller than the 4-byte test model
         view = self.sync()
-        self.assertEqual(view["status"], "failed")
-        self.assertEqual(view["steps"][-1]["title"], "Check the model fits")
-        self.assertIn("cannot load", view["steps"][-1]["detail"])
-        self.assertIsNone(self.host.host.server)
+        self.assertEqual(view["status"], "ready", view["steps"])
+        warn = [s for s in view["steps"] if s["title"] == "Check the model fits"][0]
+        self.assertEqual(warn["status"], "skipped")
+        self.assertIn("Trying anyway", warn["detail"])
 
     def test_missing_model(self):
         status, body = call(self.host, "/api/sync", {"model": {"path": "Z:/nope.gguf"}})

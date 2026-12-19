@@ -44,8 +44,9 @@ def memory_verdict(size_mb: float, gpu_free_mb: float, ram_total_mb: float) -> t
     if ram_total_mb and size_mb > gpu_free_mb + ram_total_mb:
         return "no", (
             f"This model is {gb(size_mb)}. The graphics cards on all linked PCs have "
-            f"{gb(gpu_free_mb)} free in total and this PC has {gb(ram_total_mb)} of memory, "
-            "so it cannot load. Pick a smaller version of the model."
+            f"{gb(gpu_free_mb)} free in total and this PC has {gb(ram_total_mb)} of memory. "
+            "It only loads if llama.cpp can leave part of it on disk, as it does for models "
+            "with a very large lookup table. Trying anyway; expect it to be slow or to fail."
         )
     if size_mb > gpu_free_mb * 0.95:
         return "slow", (

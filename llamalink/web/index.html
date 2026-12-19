@@ -289,7 +289,9 @@ function drawHost() {
             <select id="spec" onchange="settings.spec = this.value; specChanged()">
               <option value="">Off (default)</option>
               <option value="draft-mtp">MTP: for models that ship with MTP heads</option>
-              <option value="ngram-mod">N-gram: any model, helps with repeated text</option>
+              <option value="draft-dspark">DSpark drafter (DeepSeek V4.1)</option>
+              <option value="draft-dflash">DFlash drafter</option>
+              <option value="ngram-mod">N-gram lookup: any model, helps with repeated text</option>
             </select>
           </div>
           <div class="grow hidden" id="specNBox">
@@ -302,6 +304,10 @@ function drawHost() {
               <option value="">Automatic</option><option value="on">On</option><option value="off">Off</option>
             </select>
           </div>
+        </div>
+        <div id="specModelBox" class="hidden">
+          <label for="specModel">Drafter file (.gguf), full path. Blank if the model finds its own.</label>
+          <input type="text" id="specModel" placeholder="D:\\models\\dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf" oninput="settings.spec_model = this.value">
         </div>
         <p class="small soft" id="specHint" style="margin-top:6px"></p>
         <div class="row" style="align-items:flex-end">
@@ -420,16 +426,22 @@ function fillSettings() {
   $("threads").value = s.threads || ""; $("batch").value = s.batch || ""; $("ubatch").value = s.ubatch || "";
   $("cpuMoe").value = s.cpu_moe || ""; $("moeCache").value = s.moe_cache_mb || "";
   $("loadMode").value = s.load_mode || ""; $("split").value = s.tensor_split || "";
+  $("specModel").value = s.spec_model || "";
   $("spec").value = s.spec || ""; $("specN").value = s.spec_n || ""; $("flash").value = s.flash || "";
   ctxHint(); specChanged();
 }
 
 function specChanged() {
   const v = $("spec").value;
-  $("specNBox").classList.toggle("hidden", v !== "draft-mtp");
-  set("specHint", v === "draft-mtp"
-    ? "The server stops with an error if the model has no MTP heads. Not yet tried together with helpers."
-    : v === "ngram-mod" ? "Not yet tried together with helpers." : "");
+  const draft = v.startsWith("draft");
+  $("specNBox").classList.toggle("hidden", !draft);
+  $("specModelBox").classList.toggle("hidden", !(draft && v !== "draft-mtp"));
+  set("specHint", {
+    "draft-mtp": "The server stops with an error if the model has no MTP heads. Not yet tried together with helpers.",
+    "draft-dspark": "Needs the dspark-…gguf drafter file from the model's repo. With a file on this PC, give its path above. Unsloth's notes say at most 5 tokens per step. Not yet tried together with helpers.",
+    "draft-dflash": "Needs a DFlash drafter file; give its path above. Not yet tried together with helpers.",
+    "ngram-mod": "This guesses from text already in the chat. It is not the Engram table inside some DeepSeek models, which loads by itself as part of the model. Not yet tried together with helpers.",
+  }[v] || "");
 }
 
 function ctxChanged() {
