@@ -54,7 +54,7 @@ def scan(folders: list[str], limit: int = 500) -> list[dict]:
                     {
                         "name": fname,
                         "path": path,
-                        "size_gb": round(size / 1e9, 2),
+                        "size_gb": round(size / 1e9, 3),
                         "folder": folder,
                     }
                 )

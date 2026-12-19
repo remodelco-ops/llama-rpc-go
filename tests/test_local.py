@@ -161,7 +161,7 @@ class Models(unittest.TestCase):
         (tmp / "a" / "notes.txt").write_text("hi")
         found = models.scan([str(tmp)])
         self.assertEqual([m["name"] for m in found], ["Big-Q4_K_M.gguf", "Split-00001-of-00002.gguf"])
-        self.assertEqual(found[1]["size_gb"], round(10 / 1e9, 2))
+        self.assertEqual(found[1]["size_gb"], round(10 / 1e9, 3))
         self.assertEqual(models.scan([str(tmp / "missing")]), [])
 
 

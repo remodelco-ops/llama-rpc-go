@@ -90,7 +90,7 @@ const app = document.getElementById("app");
 let S = null;          // last state from the app
 let models = null;     // {models, folders}
 let screenKey = "";    // which screen is drawn
-const form = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "" };
+const picks = { source: "file", path: "", hf: "", share: false, ctx: "", extra: "" };
 let formLoaded = false;
 
 async function api(path, body) {
@@ -225,7 +225,7 @@ function drawHost() {
       </div>
       <div id="srcFile">
         <label for="modelSel">Model file (.gguf)</label>
-        <select id="modelSel" onchange="form.path = this.value"></select>
+        <select id="modelSel" onchange="picks.path = this.value"></select>
         <details><summary>My model is in another folder</summary>
           <div class="row" style="margin-top:8px">
             <input class="grow" type="text" id="folder" placeholder="D:\\models">
@@ -237,15 +237,15 @@ function drawHost() {
       </div>
       <div id="srcHf" class="hidden">
         <label for="hf">Hugging Face repo, with the size after a colon</label>
-        <input type="text" id="hf" placeholder="unsloth/Qwen3-30B-A3B-GGUF:Q4_K_M" oninput="form.hf = this.value">
+        <input type="text" id="hf" placeholder="unsloth/Qwen3-30B-A3B-GGUF:Q4_K_M" oninput="picks.hf = this.value">
       </div>
       <details><summary>More options</summary>
-        <label><input type="checkbox" id="share" onchange="form.share = this.checked">
+        <label><input type="checkbox" id="share" onchange="picks.share = this.checked">
           Let other devices on my network use the address (adds a key)</label>
         <label for="ctx">Context size in tokens (blank = the model's own)</label>
-        <input type="number" id="ctx" min="0" step="1024" oninput="form.ctx = this.value">
+        <input type="number" id="ctx" min="0" step="1024" oninput="picks.ctx = this.value">
         <label for="extra">Extra llama-server options</label>
-        <input type="text" id="extra" placeholder="--threads 8" oninput="form.extra = this.value">
+        <input type="text" id="extra" placeholder="--threads 8" oninput="picks.extra = this.value">
       </details>
     </div>
 
@@ -265,15 +265,15 @@ function drawHost() {
       <div id="endpoint"></div>
     </div>
     <p><button onclick="if(confirm('Stop hosting and go back?')) act(() => api('/api/role', {role:''}))">Stop being the host</button></p>`;
-  document.querySelector(`input[name=src][value=${form.source}]`).checked = true;
-  setSource(form.source);
-  $("hf").value = form.hf; $("share").checked = form.share;
-  $("ctx").value = form.ctx; $("extra").value = form.extra;
+  document.querySelector(`input[name=src][value=${picks.source}]`).checked = true;
+  setSource(picks.source);
+  $("hf").value = picks.hf; $("share").checked = picks.share;
+  $("ctx").value = picks.ctx; $("extra").value = picks.extra;
   loadModels();
 }
 
 function setSource(src) {
-  form.source = src;
+  picks.source = src;
   $("srcFile").classList.toggle("hidden", src !== "file");
   $("srcHf").classList.toggle("hidden", src !== "hf");
 }
@@ -286,9 +286,9 @@ async function loadModels() {
     sel.innerHTML = `<option value="">No .gguf files found. Add a folder below.</option>`;
   } else {
     sel.innerHTML = models.models.map(m =>
-      `<option value="${esc(m.path)}">${esc(m.name)} (${m.size_gb} GB)</option>`).join("");
-    if (models.models.some(m => m.path === form.path)) sel.value = form.path;
-    form.path = sel.value;
+      `<option value="${esc(m.path)}">${esc(m.name)} (${m.size_gb >= 0.1 ? m.size_gb + ' GB' : Math.max(1, Math.round(m.size_gb * 1000)) + ' MB'})</option>`).join("");
+    if (models.models.some(m => m.path === picks.path)) sel.value = picks.path;
+    picks.path = sel.value;
   }
   set("folders", "Looking in: " + (models.folders.map(esc).join(", ") || "nowhere yet"));
 }
@@ -300,8 +300,8 @@ async function addFolder() {
 }
 
 function startSync() {
-  const model = form.source === "hf" ? { hf: form.hf.trim() } : { path: form.path };
-  act(() => api("/api/sync", { model, share: form.share, ctx: Number(form.ctx) || 0, extra: form.extra }), "syncErr");
+  const model = picks.source === "hf" ? { hf: picks.hf.trim() } : { path: picks.path };
+  act(() => api("/api/sync", { model, share: picks.share, ctx: Number(picks.ctx) || 0, extra: picks.extra }), "syncErr");
 }
 
 async function linkHelper(id) {
@@ -317,8 +317,8 @@ function updateHost() {
   if (!formLoaded) {
     formLoaded = true;
     const st = h.settings, lm = st.last_model || {};
-    form.share = !!st.share; form.ctx = st.ctx || ""; form.extra = st.extra || "";
-    if (lm.hf) { form.source = "hf"; form.hf = lm.hf; } else if (lm.path) { form.path = lm.path; }
+    picks.share = !!st.share; picks.ctx = st.ctx || ""; picks.extra = st.extra || "";
+    if (lm.hf) { picks.source = "hf"; picks.hf = lm.hf; } else if (lm.path) { picks.path = lm.path; }
     drawHost();
   }
   // helpers: redraw only when the list or its facts change, so typing a code is not interrupted
