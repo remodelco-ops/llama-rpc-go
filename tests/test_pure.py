@@ -181,9 +181,10 @@ class Commands(unittest.TestCase):
         argv = commands.server_argv("s", {"path": "m.gguf"}, ["a:1", "b:2"], 8080, api_key="k")
         self.assertEqual(
             argv,
-            ["s", "-m", "m.gguf", "--rpc", "a:1,b:2", "-ngl", "99",
-             "--host", "127.0.0.1", "--port", "8080"],
+            ["s", "-m", "m.gguf", "--rpc", "a:1,b:2", "--host", "127.0.0.1", "--port", "8080"],
         )
+        # Forcing all layers onto GPUs stops llama.cpp fitting a model to free memory.
+        self.assertNotIn("-ngl", argv)
 
     def test_server_shared(self):
         argv = commands.server_argv(
@@ -200,6 +201,33 @@ class Commands(unittest.TestCase):
     def test_server_needs_model(self):
         with self.assertRaises(ValueError):
             commands.server_argv("s", {}, [], 8080)
+
+
+class Memory(unittest.TestCase):
+    def test_verdicts(self):
+        from llamalink import models
+
+        gb = 1024
+        # the real case: 335 GB model, about 144 GB of GPUs, 128 GB of memory
+        verdict, text = models.memory_verdict(335 * gb, 144 * gb, 128 * gb)
+        self.assertEqual(verdict, "no")
+        self.assertIn("335 GB", text)
+        self.assertIn("cannot load", text)
+        self.assertEqual(models.memory_verdict(100 * gb, 48 * gb, 128 * gb)[0], "slow")
+        self.assertEqual(models.memory_verdict(40 * gb, 48 * gb, 128 * gb)[0], "ok")
+        # memory size unknown: never block on a guess
+        self.assertEqual(models.memory_verdict(335 * gb, 144 * gb, 0)[0], "slow")
+
+    def test_split_model_size(self):
+        import tempfile
+        from pathlib import Path
+        from llamalink import models
+
+        d = Path(tempfile.mkdtemp())
+        for i, n in [(1, 4), (2, 6), (3, 5)]:
+            (d / f"M-{i:05d}-of-00003.gguf").write_bytes(b"x" * n)
+        self.assertEqual(models.file_size(str(d / "M-00001-of-00003.gguf")), 15)
+        self.assertEqual(models.file_size(str(d / "missing.gguf")), 0)
 
 
 class Misc(unittest.TestCase):

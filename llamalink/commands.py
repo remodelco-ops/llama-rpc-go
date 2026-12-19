@@ -30,7 +30,10 @@ def server_argv(
         raise ValueError("no model chosen")
     if workers:
         argv += ["--rpc", ",".join(workers)]
-    argv += ["-ngl", "99", "--host", "0.0.0.0" if share else "127.0.0.1", "--port", str(port)]
+    # No -ngl: llama.cpp then fits the model to the memory actually free on each
+    # device (local and remote) and keeps the remainder in system memory. Forcing
+    # every layer onto GPUs makes it abort when the model is larger than they are.
+    argv += ["--host", "0.0.0.0" if share else "127.0.0.1", "--port", str(port)]
     if ctx:
         argv += ["-c", str(int(ctx))]
     if share and api_key:

@@ -23,6 +23,38 @@ def default_folders() -> list[str]:
     return [str(p) for p in candidates if p.is_dir()]
 
 
+def file_size(path: str) -> int:
+    """Bytes on disk for a model, counting every part of a split model."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return 0
+    m = SPLIT_RE.search(path)
+    if m:
+        for i in range(1, int(m.group(2)) + 1):
+            part = SPLIT_RE.sub(f"-{i:05d}-of-{m.group(2)}.gguf", path)
+            if part != path and os.path.exists(part):
+                size += os.path.getsize(part)
+    return size
+
+
+def memory_verdict(size_mb: float, gpu_free_mb: float, ram_total_mb: float) -> tuple[str, str]:
+    """('ok' | 'slow' | 'no', plain explanation) for loading a model of this size."""
+    gb = lambda mb: f"{mb / 1024:,.0f} GB"
+    if ram_total_mb and size_mb > gpu_free_mb + ram_total_mb:
+        return "no", (
+            f"This model is {gb(size_mb)}. The graphics cards on all linked PCs have "
+            f"{gb(gpu_free_mb)} free in total and this PC has {gb(ram_total_mb)} of memory, "
+            "so it cannot load. Pick a smaller version of the model."
+        )
+    if size_mb > gpu_free_mb * 0.95:
+        return "slow", (
+            f"The model is {gb(size_mb)} but the graphics cards have {gb(gpu_free_mb)} free in "
+            "total. The rest will run from this PC's memory, which is much slower."
+        )
+    return "ok", f"The model is {gb(size_mb)}; the graphics cards have {gb(gpu_free_mb)} free."
+
+
 def scan(folders: list[str], limit: int = 500) -> list[dict]:
     """[{name, path, size_gb, folder}] for every loadable .gguf, largest last."""
     found, seen = [], set()

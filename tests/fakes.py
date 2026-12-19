@@ -25,6 +25,8 @@ class FakeRuntime:
         self.builds = installer.Builds(Path(data_dir))
         self.internet = internet
         self.fetched = []
+        self.ram_total_mb = 64000
+        self.gpus = [{"name": "Test GPU", "total_mb": 24000, "free_mb": 23000}]
 
     def sysinfo(self, max_age=0):
         return {
@@ -33,7 +35,9 @@ class FakeRuntime:
             "arch": "x64",
             "gpu_vendor": "none",
             "nvidia_driver": "",
-            "gpus": [],
+            "gpus": self.gpus,
+            "ram_total_mb": self.ram_total_mb,
+            "ram_free_mb": self.ram_total_mb,
         }
 
     def releases(self):

@@ -89,6 +89,7 @@ class Cluster(unittest.TestCase):
         view = self.sync()
         self.assertEqual(view["status"], "ready", view["steps"])
         self.assertEqual([s["status"] for s in view["steps"]], ["done"] * 5)
+        self.assertNotIn("-ngl", self.host.host.server.argv)
         self.assertEqual(view["tag"], "b100")
         self.assertIn("42.5 tokens per second", view["steps"][-1]["detail"])
         self.assertEqual(view["endpoint"]["urls"], [f"http://127.0.0.1:{self.host.host.server_port}/v1"])
@@ -173,6 +174,15 @@ class Cluster(unittest.TestCase):
         view = call(self.host, "/api/state")[1]["host"]
         self.assertEqual(view["status"], "failed")
         self.assertIn("no llama.cpp build b77", view["steps"][-1]["detail"])
+
+    def test_model_too_big_is_refused_before_loading(self):
+        self.host_rt.gpus = []
+        self.host_rt.ram_total_mb = 0.000001  # smaller than the 4-byte test model
+        view = self.sync()
+        self.assertEqual(view["status"], "failed")
+        self.assertEqual(view["steps"][-1]["title"], "Check the model fits")
+        self.assertIn("cannot load", view["steps"][-1]["detail"])
+        self.assertIsNone(self.host.host.server)
 
     def test_missing_model(self):
         status, body = call(self.host, "/api/sync", {"model": {"path": "Z:/nope.gguf"}})

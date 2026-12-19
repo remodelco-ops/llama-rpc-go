@@ -351,7 +351,18 @@ class Host:
                 self.status = "ready"
                 return
 
-            # 4. server
+            # 4. will it fit?
+            note = ""
+            if model.get("path"):
+                verdict, text = self._memory_check(model["path"], workers)
+                if verdict == "no":
+                    self._step("Check the model fits").update(status="error", detail=text)
+                    self.status = "failed"
+                    return
+                if verdict == "slow":
+                    self._step("Check the model fits").update(status="skipped", detail=text)
+
+            # 5. server
             step = self._step("Start the server and load the model")
             self._start_server(tag, model, workers, step)
             step.update(status="done", detail="Model loaded")
@@ -373,6 +384,17 @@ class Host:
                 self._step("Stopped").update(status="error", detail=str(e))
             self._stop_server()
             self.status = "failed"
+
+    def _memory_check(self, path: str, workers: list[str]) -> tuple[str, str]:
+        info = self.rt.sysinfo(0)
+        gpu_free = sum(g.get("free_mb", 0) for g in info.get("gpus", []))
+        used = {w.rsplit(":", 1)[0] for w in workers}
+        for live in self.live.values():
+            if live.get("address") in used and live.get("info"):
+                gpus = live["info"].get("sysinfo", {}).get("gpus", [])
+                gpu_free += sum(g.get("free_mb", 0) for g in gpus)
+        size_mb = models.file_size(path) / (1 << 20)
+        return models.memory_verdict(size_mb, gpu_free, info.get("ram_total_mb", 0))
 
     def _choose_build(self) -> tuple[str, list[dict]]:
         pinned = self.cfg["pinned_tag"]
@@ -428,6 +450,10 @@ class Host:
             live["error"] = str(e)
             return ""
         live.update(address=client.address, rate=rate, error="")
+        try:
+            live["info"] = client.request("GET", "/peer/info", timeout=5)
+        except PeerError:
+            pass
         saved = dict(self.cfg["helpers"])
         if client.address not in saved[hid]["addresses"]:
             saved[hid] = dict(saved[hid], addresses=[client.address] + saved[hid]["addresses"][:4])
