@@ -78,8 +78,8 @@ someone who has never used a command line.
 Language: Python, standard library only. It runs from source on any PC with
 Python and can be frozen into a single `.exe` for people without it (a GitHub
 Actions job builds those). Go would give a smaller exe, but Python is what is
-installed here and it keeps the code readable for contributors. This is the
-builder's call, not something Dmitriy decided.
+installed here and it keeps the code readable for contributors. This was the
+builder's call.
 
 ## How it works
 

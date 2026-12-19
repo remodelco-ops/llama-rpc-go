@@ -3,6 +3,7 @@
 import ipaddress
 import re
 import socket
+import time
 import subprocess
 import sys
 
@@ -49,8 +50,25 @@ def _from_commands() -> list[str]:
     return found
 
 
+_cache: tuple[float, list[str]] = (0.0, [])
+
+
 def local_ipv4() -> list[str]:
-    """Every non-loopback IPv4 address on this PC, the default route first."""
+    """Every non-loopback IPv4 address on this PC, the default route first.
+
+    Remembered for a few seconds: the page asks once a second, and looking the
+    addresses up can take seconds on some systems.
+    """
+    global _cache
+    now = time.monotonic()
+    if _cache[1] and now - _cache[0] < 5:
+        return list(_cache[1])
+    result = _scan()
+    _cache = (now, result)
+    return list(result)
+
+
+def _scan() -> list[str]:
     found: list[str] = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -59,11 +77,13 @@ def local_ipv4() -> list[str]:
         s.close()
     except OSError:
         pass
-    try:
-        found += socket.gethostbyname_ex(socket.gethostname())[2]
-    except OSError:
-        pass
-    if not sys.platform.startswith("win"):
+    if sys.platform.startswith("win"):
+        try:
+            found += socket.gethostbyname_ex(socket.gethostname())[2]
+        except OSError:
+            pass
+    else:
+        # Looking up this PC's own name can stall for seconds on macOS.
         found += _from_commands()
     seen, result = set(), []
     for ip in found:

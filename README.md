@@ -1,84 +1,153 @@
 # LlamaLink
 
-Link several PCs into one llama.cpp cluster with a few clicks, so a model too
-big for any one of them can still run.
+**Point-and-click llama.cpp RPC.** Link two or more PCs so their graphics
+cards work as one, load a model too big for any single machine, and get one
+OpenAI-compatible address for your apps.
 
-llama.cpp can already do this (its RPC mode). Setting it up by hand means
-matching llama.cpp versions on every PC, starting a worker on each with the
-right address, and writing a long server command. LlamaLink does those steps
-for you and ends with one OpenAI-style address your apps can use.
+![The LlamaLink host page](docs/screenshot.png)
 
-> Status: early. It has been run end to end on one Windows PC acting as both
-> host and helper. It has not yet been run across two separate machines or on
-> Linux and macOS. Reports welcome.
+llama.cpp can already split a model across machines (its RPC mode). Doing it
+by hand means installing the exact same llama.cpp build on every PC, starting
+a worker on each with the right address and port, and writing a long
+`llama-server` command with the right `--rpc` list and memory options.
+LlamaLink does all of that from a web page:
+
+1. Start LlamaLink on each PC.
+2. Type an 8-character code to link them.
+3. Pick a model and click **Synchronize**.
+
+It downloads matching official llama.cpp builds, starts the workers, loads the
+model across every card, sends a test prompt, and shows the address to paste
+into your chat app.
+
+**New to this?** The [step-by-step walkthrough](docs/WALKTHROUGH.md) starts
+from installing Python and assumes no command-line knowledge.
+
+## Why bother
+
+Big models rarely fit on one card. When they don't, most local apps push the
+overflow into system memory or onto disk and replies slow to a crawl. A second
+PC's graphics card, joined by a network or a USB4/Thunderbolt cable, takes
+that overflow instead.
+
+One data point from the author's setup (two Windows PCs with NVIDIA cards,
+joined by a USB4 cable, running a 335 GB quant of DeepSeek V4.1 Flash): about
+**32 tokens per second** through LlamaLink, against about 13 in Unsloth Studio.
+That is one person's measurement, not a controlled benchmark, and your numbers
+will depend on your cards, link and model.
+
+## Status
+
+Early, and shared so others can try it.
+
+- **Run by the author:** two Windows 11 PCs with NVIDIA cards over a USB4
+  cable, one helper, official CUDA builds of llama.cpp.
+- **Not yet run:** Linux, macOS, AMD or Intel cards, more than one helper.
+  The code paths exist and the automated tests cover the logic with stand-in
+  programs, but nobody has confirmed them on real hardware.
+
+If you try it, please open an issue with what you ran it on and what
+happened, whether it worked or not.
 
 ## What you need
 
-- Python 3.10 or newer on every PC (no extra packages).
+- **Python 3.10 or newer** on every PC. No extra packages.
 - The PCs on the same home or office network, or joined by a cable.
 - A `.gguf` model file on the host PC, or a Hugging Face repo name.
+- For NVIDIA cards, a reasonably current driver.
+
+## Get it
+
+Download `LlamaLink.zip` from the
+[latest release](https://github.com/remodelco-ops/llama-rpc-go/releases/latest)
+and unzip it on every PC. Or clone the repo:
+
+```
+git clone https://github.com/remodelco-ops/llama-rpc-go.git
+```
 
 ## Use it
 
-On **every** PC:
+On **every** PC, double-click `start.bat` (Windows) or run:
 
 ```
-git clone <this repo>
-cd llama-link
 python run.py
 ```
 
-On Windows you can double-click `start.bat` instead. A page opens in your
-browser.
+A page opens in your browser.
 
 1. On each helper PC click **Join as helper**. It shows an 8-character code.
 2. On the main PC click **Be the host**. The helpers appear by themselves.
    Type each helper's code next to it and click **Link**.
-3. Pick a model and click **Synchronize**.
+3. Pick a model, adjust settings if you want, and click **Synchronize**.
 
-Synchronize downloads the same llama.cpp build on every PC (choosing CUDA,
-Vulkan, CPU or macOS to suit each one), starts the workers, loads the model
-across them, and sends a test prompt. Then it shows the address, for example
-`http://127.0.0.1:8080/v1`, with ready-made settings for Open WebUI, Continue,
-the OpenAI Python package and curl.
+Synchronize then:
+
+- chooses a llama.cpp build and installs the same one on every PC (CUDA,
+  Vulkan, CPU or macOS to suit each machine);
+- measures every route to each helper and uses the fastest;
+- starts a worker on each helper;
+- starts `llama-server` on the host with the helpers attached;
+- sends a test prompt and shows the speed.
+
+When it finishes you get an address such as `http://127.0.0.1:8080/v1`, with
+ready-made settings for Open WebUI, Continue, the OpenAI Python package and
+curl. Paste it into any app that accepts an OpenAI-compatible address.
 
 Windows will ask once whether Python may use the network. Allow it on private
 networks.
 
 ## Settings
 
-The host page has a Settings card. Changes apply the next time you click
-Synchronize.
+Every setting on the host page shows the `llama-server` option it controls,
+with a one-line note on what it does. A **Command** box shows the full command
+line your settings produce, and updates as you change them. Changes apply the
+next time you click Synchronize, because llama.cpp fixes most of them when the
+model loads.
+
+| Setting | Option |
+|---|---|
+| Context size | `-c` |
+| Chats at the same time | `-np` |
+| Context memory precision (KV cache type) | `-ctk`, `-ctv` |
+| Let other devices use the address | `--host 0.0.0.0`, `--api-key` |
+| Layers on graphics cards | `-ngl` |
+| Memory to leave free per card | `-fitt` |
+| Share of the model per device | `-ts` |
+| MoE experts kept in system memory | `-cmoe`, `-ncmoe` |
+| Card cache for those experts | `--moe-cache-mib` |
+| How the file is loaded | `-lm` |
+| Processor threads | `-t` |
+| Batch size, physical batch | `-b`, `-ub` |
+| Flash attention | `-fa` |
+| Speculative decoding (MTP, DSpark, DFlash, n-gram) | `--spec-type`, `--spec-draft-n-max`, `-md` |
+| Thinking | `-rea` |
+| Temperature, top-p, top-k, repeat penalty, longest reply | `--temp`, `--top-p`, `--top-k`, `--repeat-penalty`, `-n` |
+| Anything else | typed as is |
+
+Two things worth knowing:
 
 - **Context size.** Left on Automatic, llama.cpp gives the model whatever
   memory is left after loading, which can be as little as 4,096 tokens. Chat
   apps often send long instructions of their own, so pick a size if replies
   fail or cut off. After loading, the page shows the context actually in use.
-- **Chats at the same time**, and whether other devices may use the address.
-- **More settings:** context memory precision (KV cache type), thinking on or
-  off, speculative decoding (MTP or n-gram), flash attention, layers on
-  graphics cards, memory to leave free per card, CPU threads, batch sizes,
-  MoE experts kept in system memory and their GPU cache, how the file is
-  loaded, share of the model per device, default sampling values, and a box
-  for any other `llama-server` option.
-
-Every setting shows the `llama-server` option it controls (for example `-b`
-for batch size), and the Command box shows the full command line those
-settings produce.
-
-Some options depend on the model or the build. Compact context memory needs a
-model whose attention head size divides by 32, MTP needs a model with MTP
-heads, and the MoE cache needs a GPU build. When one does not apply, the
-server stops and the step shows llama.cpp's own error.
+- **Some options depend on the model or the build.** Compact context memory
+  needs a model whose attention head size divides by 32, MTP needs a model
+  with MTP heads, and the MoE cache needs a graphics-card build. When one does
+  not apply, the server stops and the step shows llama.cpp's own error.
 
 ## What to expect
 
-- **It adds capacity, not speed.** A model that fits on one PC runs faster on
-  that PC alone. Use this for models that do not fit.
+- **It is for models that do not fit on one PC.** A model that fits entirely
+  on one PC's cards runs fastest on that PC alone, because the network adds a
+  hop to every token. The gain comes when the alternative is system memory or
+  disk.
 - **The first load is slow.** The host sends each helper its share of the
-  model over the network. Helpers keep a copy, so later loads are quick.
+  model over the link. Helpers keep a copy, so later loads are quicker.
 - **Faster links help.** If a helper is reachable two ways (Wi-Fi and a cable,
   say), LlamaLink measures both and uses the faster one.
+- **Models bigger than all your memory may still load.** llama.cpp can leave
+  very large lookup tables on disk. LlamaLink warns and lets llama.cpp decide.
 
 ### USB-C / Thunderbolt cable between two PCs
 
@@ -90,26 +159,22 @@ any other network. A cable joins two PCs; for more, use more ports or a
 network switch. A helper that only has the cable and no internet is fine: the
 host downloads llama.cpp for it and sends it across.
 
-### LM Studio, Ollama, Unsloth
+### LM Studio, Ollama, Unsloth Studio
 
-- **LM Studio and Ollama cannot join the cluster.** They run their own copy of
-  llama.cpp without the RPC option. What you can do is reuse their model
-  files: LlamaLink lists LM Studio's models folder automatically.
-- **Unsloth Studio cannot use the helpers either.** It runs a modified copy of
-  llama.cpp. Adding `--rpc` to it fails in one of two ways (tested 2026-12-18
-  with its build 13171): against a helper on a different build it logs
-  `RPC server version mismatch` and ignores the helper; against a helper on
-  the matching official build it connects and loads, then produces nonsense,
-  because its internal operation numbering differs from official llama.cpp.
-  Load the model with LlamaLink's Synchronize instead. Models Unsloth Studio
-  downloaded are in the Hugging Face cache, which LlamaLink lists.
-- **Unsloth** also publishes GGUF model files. Type the repo name under
-  "Download from Hugging Face", for example `unsloth/<model>-GGUF:Q4_K_M`.
+- **They cannot join the cluster themselves.** LM Studio and Ollama run their
+  own copies of llama.cpp without the RPC option. Unsloth Studio runs a
+  modified copy: tested on 2026-12-18 with its build 13171, it either rejects
+  a helper on a different build (`RPC server version mismatch`) or, against a
+  matching official build, connects, loads and then produces nonsense.
+- **You can reuse their model files.** LlamaLink lists LM Studio's models
+  folder and the Hugging Face cache (where Unsloth Studio keeps downloads)
+  automatically. Load the model with Synchronize and point your chat app at
+  LlamaLink's address.
+- **Hugging Face repos work directly.** Under "Download from Hugging Face",
+  type a repo such as `unsloth/<model>-GGUF:Q4_K_M`.
 - **Your own llama-server** from an official release can use the helpers: see
-  "Use the helpers from my own llama-server" under the model picker. The
+  "Use the helpers from my own llama-server" at the bottom of Settings. The
   build number must match on every PC.
-- The address is for apps that *use* a model: chat front ends, coding
-  assistants, your own scripts.
 
 ## Safety
 
@@ -133,6 +198,17 @@ Read this before using it anywhere but your own network.
 - "Let other devices on my network use the address" makes the model server
   listen on all addresses and adds an API key.
 
+## How it works
+
+Each PC runs the same small Python program (standard library only). It serves
+the page on `127.0.0.1:8765`. Helpers announce themselves on the local network
+and accept signed commands from the host on port 8766: install this build,
+start a worker on this address, stop. The host picks one llama.cpp release,
+has every PC install it from the official release files, starts
+`ggml-rpc-server` on each helper (port 50052) and `llama-server` locally with
+`--rpc` pointing at them. From there it is plain llama.cpp.
+[docs/DESIGN.md](docs/DESIGN.md) has the details.
+
 ## Options
 
 ```
@@ -151,12 +227,20 @@ announcements 8766, worker 50052, model server 8080.
   the address shown at the bottom of the helper's page.
 - **"That code does not match."** Codes have no 0, O, 1 or I. If the helper
   made a new code, link again.
-- **The server stopped while loading.** Open "Server log" under the steps. The
-  usual cause is not enough memory across all PCs for the model plus context.
-  Try a smaller model or set a smaller context size under "More options".
-- **Stopping.** Click Stop before closing the window. If the app is killed
-  instead, `llama-server` or `ggml-rpc-server` may be left running; end them
-  in Task Manager.
+- **The server stopped while loading.** Open "Server log" under the steps; it
+  starts with the exact command that was run. The usual cause is not enough
+  memory across all PCs for the model plus context. Try a smaller context
+  size, compact context memory, or a smaller version of the model.
+- **Replies fail or stop at once in a chat app.** Check "Context in use" on
+  the Connect card. If it says 4,096, set a context size and synchronize
+  again.
+- **A setting seems to do nothing.** Settings apply on the next Synchronize.
+  The page shows a note when the loaded model is behind what is on screen.
+- **Stopping.** Click Stop, or just close LlamaLink: on Windows the llama.cpp
+  programs it started close with it. On Linux and macOS, if LlamaLink is
+  killed instead of closed, end `llama-server` or `ggml-rpc-server` yourself.
+- **Cannot delete the folder.** Something is still running from it, usually
+  Python. End it in Task Manager first.
 
 ## Develop
 
@@ -164,8 +248,8 @@ announcements 8766, worker 50052, model server 8080.
 python -m unittest discover -s tests
 ```
 
-The tests use stand-in programs, so they need no downloads and no GPU.
-`docs/DESIGN.md` explains how it fits together.
+The tests use stand-in programs, so they need no downloads and no graphics
+card.
 
 ## Licence
 
